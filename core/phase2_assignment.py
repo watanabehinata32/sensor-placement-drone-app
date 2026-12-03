@@ -266,7 +266,9 @@ def solve_assignment(problem, client):
     seen = set()
     report = dict(solutions=0, valid=0, violations=Counter())   # ログ用：返ってきた解の数と、破った決まり
     problem.last_report = report
-    for solution in solve(problem.model, client, filter_solution=False):
+    result = solve(problem.model, client, filter_solution=False)
+    report.update(_timing(result))
+    for solution in result:
         report['solutions'] += 1
         assignment = problem.decode(solution.values)
         if assignment is None:
@@ -278,3 +280,22 @@ def solve_assignment(problem, client):
             assignments.append(assignment)
             seen.add(key)
     return assignments
+
+
+def _timing(result):
+    """Amplify の結果から時間（秒）を読む（v0.4）. SDK に無い項目は None のまま（推測しない）.
+
+    execution … ソルバーが実際に解いた時間、queue … サーバーの待ち行列で待った時間（AE の client_result）、
+    response  … 要求を送ってから答えが返るまで（通信を含む）
+    """
+    def seconds(value):
+        try:
+            return value.total_seconds()
+        except AttributeError:
+            return None
+    out = dict(execution_seconds=seconds(getattr(result, 'execution_time', None)),
+               response_seconds=seconds(getattr(result, 'response_time', None)), queue_seconds=None)
+    client_result = getattr(result, 'client_result', None)
+    if client_result is not None:
+        out['queue_seconds'] = seconds(getattr(client_result, 'queue_time_ms', None))
+    return out
