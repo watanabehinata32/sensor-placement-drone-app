@@ -130,6 +130,8 @@ def summarize(out, info, timing, wall_seconds, settings):
         dp_states=totals['dp_states'],
         dp_transitions=totals['dp_transitions'],
         cuts=totals['cuts'],
+        stage1_makespan_min=log[0].get('best_end') if log else None,      # 段1（最大フローの担当）の計画の終了時刻
+        anneal_seconds_per_call=[r['anneal_seconds'] for r in log if 'anneal_seconds' in r],
         deadline_steps=len(hybrid['deadline_history']),
         deadline_history=hybrid['deadline_history'],
         bound_errors=detail['bound_errors'],
@@ -181,7 +183,7 @@ def main():
         json.dump(record, f, ensure_ascii=False, indent=1, default=float)
     if record['runs']:
         skip = {'violation_list', 'deadline_history', 'settings', 'unreachable_ids', 'flights_by_size', 'spares',
-                'bound_errors'}
+                'bound_errors', 'anneal_seconds_per_call'}
         columns = [k for k in record['runs'][0] if k not in skip]
         with open(os.path.join(args.out, f'hybrid_v0.3_baseline_{stamp}.csv'), 'w', newline='', encoding='utf-8') as f:
             writer = csv.DictWriter(f, fieldnames=columns, extrasaction='ignore')
