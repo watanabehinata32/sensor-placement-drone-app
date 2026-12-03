@@ -467,6 +467,17 @@ def solve_hybrid(
         proven_lower = _proven_lower(_fastest_times(eligible, earliest), max_recovered)
         search_lower = None
 
+    # 計画が無いとき、「探索で見つからなかった」のか「数学的に無理と証明できた」のかを分ける（v0.3）
+    #   証明できるのは：全部の回復が必須なのに最大フローの上界が対象数に届かない／帰着の締切が負
+    #   それ以外（アニーリングで見つからない・DP が上限で止まった・時間切れ）は NOT_FOUND（無理とは言わない）
+    if best is not None:
+        no_solution_reason = None
+    elif (not allow_unserved and max_recovered_by_flow is not None and max_recovered_by_flow < n_targets) \
+            or any(limit < 0 for limit in return_deadlines.values()):
+        no_solution_reason = 'PROVEN_INFEASIBLE'
+    else:
+        no_solution_reason = 'NOT_FOUND'
+
     # ---- 最適性の証明状態（v0.3 で 3 つに分けた）--------------------------------------------
     # 下界・上界の食い違い（起きたら計算の誤り。証明には使わず、記録だけ残す）
     bound_errors = []
@@ -561,6 +572,7 @@ def solve_hybrid(
                 drive_table_triangle_inequality=drive_is_shortest_path_closed(inst.drive),
             ),
             verified=best is not None and not final_check['violations'],
+            no_solution_reason=no_solution_reason,
             iteration_log=iteration_log,
             totals=dict(
                 anneal_calls=totals['anneal_calls'], anneal_seconds=round(totals['anneal_seconds'], 4),
