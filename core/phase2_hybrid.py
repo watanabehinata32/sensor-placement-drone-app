@@ -28,8 +28,9 @@ import math
 import time
 
 from .phase2_assignment import build_assignment_model, solve_assignment
-from .phase2_dp import TIME_EPSILON, solve_vehicle
+from .phase2_dp import TIME_EPSILON, VehicleResult, solve_vehicle
 from .phase2_bounds import drive_is_shortest_path_closed, shortest_path_closure
+from .phase2_initial import bottleneck_assignment, local_search
 from .phase2_maxflow import max_recovery
 from .phase2_verify import vehicle_timeline, verify_plan
 from .routing import evaluate, route_times
@@ -41,6 +42,7 @@ def solve_hybrid(
     inst, client_factory, *, allow_unserved=True, deadlines=None, return_deadlines=None,
     forbidden_assignments=(), forbidden_transitions=None, max_iterations=12,
     max_states=50_000, time_limit_s=60, deadline_step_min=1.0, progress=None,
+    use_dp_cache=True, improve_initial=True,
 ):
     """段1（最大回復数）と段2（締切 D の二分探索）で計画を探し、ルートと探索の記録を返す。
 
@@ -109,17 +111,16 @@ def solve_hybrid(
     iteration_log = []
     now_state = dict(proven_lower=None, search_lower=None, best_end=None)   # 外側（段1・段2）が書き換える
     totals = dict(anneal_calls=0, anneal_seconds=0.0, dp_calls=0, dp_seconds=0.0, dp_states=0, dp_transitions=0,
-                  qubo_build_seconds=0.0, max_flow_seconds=0.0)
+                  qubo_build_seconds=0.0, max_flow_seconds=0.0,
+                  dp_cache_hits=0, dp_cache_misses=0, dp_cache_saved_seconds=0.0,
+                  amplify_execution_seconds=0.0, amplify_queue_seconds=0.0)
 
     def elapsed():
         """探索を始めてからの秒数."""
         return round(time.monotonic() - started, 4)
 
-    def run_dp(vehicle, sensors, sensor_limits, return_limit, record, has_spare=False, vehicle_log=None):
-        """solve_vehicle を呼び、かかった時間・状態数・遷移数を record と totals（と vehicle_log）に足す.
-
-        has_spare: 予備バッテリーを積むなら True（飛べる回数が増える）
-        """
+    def direct_dp(vehicle, sensors, sensor_limits, return_limit, record, has_spare, vehicle_log):
+        """solve_vehicle を呼び、かかった時間・状態数・遷移数を record と totals（と vehicle_log）に足す."""
         t0 = time.monotonic()
         result = solve_vehicle(
             inst, vehicle, sensors, deadlines=sensor_limits, return_deadline=return_limit,
@@ -134,9 +135,61 @@ def solve_hybrid(
             if vehicle_log is not None:
                 vehicle_log[key] = vehicle_log.get(key, 0) + value
         stats['states'] += result.states
-        return result
+        return result, seconds
 
-    def schedule(assignment, sensor_limits, vehicle_limits, record):
+    # ---- DP キャッシュ（v0.4）--------------------------------------------------------------
+    # キー：(車, 担当の組, 飛べる回数)。値：利用者の締切（回復・帰着）だけで解いた DP の結果と、その最短の終了時刻。
+    # 締切 D を足した問題の答えは、ここから厳密に決まる（docs/phase2_hybrid_v0.4.md 3 節）：
+    #   R* ＝ 利用者の締切だけでの最短ルート、E* ＝ その終了時刻（最後の回復／帰着）とすると
+    #   ・E* ≤ D なら R* は D でも決まりを守り、しかも最短（D を足すと選べるルートが減るだけ）
+    #   ・E* > D なら D では無理（D を守るルートは利用者の締切も守り、終了 ≤ D < E* となって矛盾）
+    #   ・利用者の締切だけで無理なら、D でも無理
+    # UNKNOWN（状態数・時間の上限で止まった）は保存しない。そのときは D 込みで直接 DP を解く（今までと同じ）。
+    # 担当禁止・禁止された順番・候補の飛行は 1 回の solve_hybrid の中で変わらないので、キーに入れなくてよい。
+    dp_cache = {}
+
+    def run_dp(vehicle, sensors, d_value, record, has_spare=False, vehicle_log=None):
+        """締切 d_value（inf なら無し）での、車 vehicle・担当 sensors の DP の答え（VehicleResult）."""
+        sensors = tuple(sorted(sensors))
+        user_limits = {s: deadlines[s] for s in sensors if s in deadlines}
+        user_return = return_deadlines.get(vehicle)
+        if use_dp_cache:
+            key = (vehicle, sensors, inst.max_flights(has_spare=has_spare))
+            entry = dp_cache.get(key)
+            if entry is None:
+                totals['dp_cache_misses'] += 1
+                base, seconds = direct_dp(vehicle, sensors, user_limits, user_return, record, has_spare, vehicle_log)
+                if base.status != 'UNKNOWN':
+                    end = None
+                    if base.status == 'FEASIBLE':
+                        timeline = vehicle_timeline(inst, vehicle, base.route)
+                        end = timeline['end_return'] if inst.end_mode == 'return' else timeline['end_recovery']
+                    entry = dp_cache[key] = (base, end, seconds)
+            else:
+                totals['dp_cache_hits'] += 1
+                totals['dp_cache_saved_seconds'] += entry[2]
+                if vehicle_log is not None:
+                    for name in ('dp_calls', 'dp_seconds', 'dp_states', 'dp_transitions'):
+                        vehicle_log.setdefault(name, 0)
+                    vehicle_log['cache_hits'] = vehicle_log.get('cache_hits', 0) + 1
+                record['cache_hits'] = record.get('cache_hits', 0) + 1
+            if entry is not None:
+                base, end, _ = entry
+                if base.status == 'PROVEN_INFEASIBLE':
+                    return VehicleResult('PROVEN_INFEASIBLE')
+                if end <= d_value + TIME_EPSILON:
+                    return VehicleResult('FEASIBLE', base.route)
+                return VehicleResult('PROVEN_INFEASIBLE')
+        # キャッシュを使わない／利用者の締切だけの DP が上限で止まった → D 込みで直接解く
+        sensor_limits, return_limit = dict(user_limits), user_return
+        if math.isfinite(d_value):
+            if inst.end_mode == 'return':
+                return_limit = min(math.inf if user_return is None else user_return, d_value)
+            else:
+                sensor_limits = {s: min(user_limits.get(s, math.inf), d_value) for s in sensors}
+        return direct_dp(vehicle, sensors, sensor_limits, return_limit, record, has_spare, vehicle_log)[0]
+
+    def schedule(assignment, d_value, record):
         """担当 {車: センサーの集合} を、車ごとの DP で時刻表にする（予備バッテリーの配分も決める）.
 
         予備：担当が予備なしの上限を超える車に積む（予備は回数だけを増やすので、それ以外の車に積んでも意味がない）。
@@ -151,12 +204,10 @@ def solve_hybrid(
             sensors = tuple(sorted(sensors))
             vlog = dict(vehicle=inst.vehicles[vehicle].vehicle_id, assigned=len(sensors), spare=vehicle in spares)
             vehicle_logs.append(vlog)
-            result = run_dp(vehicle, sensors, sensor_limits, vehicle_limits.get(vehicle), record,
-                            has_spare=vehicle in spares, vehicle_log=vlog)
+            result = run_dp(vehicle, sensors, d_value, record, has_spare=vehicle in spares, vehicle_log=vlog)
             if result.status == 'PROVEN_INFEASIBLE' and vehicle not in spares and spare_total > 0:
                 # 予備なしでは無理。予備を積めば（飛べる回数を最大にすれば）回れるかを調べて、理由を分ける
-                retry = run_dp(vehicle, sensors, sensor_limits, vehicle_limits.get(vehicle), record,
-                               has_spare=True, vehicle_log=vlog)
+                retry = run_dp(vehicle, sensors, d_value, record, has_spare=True, vehicle_log=vlog)
                 if retry.status == 'FEASIBLE':
                     if len(spares) < spare_total:     # 予備が余っていれば積む
                         spares.add(vehicle)
@@ -243,7 +294,7 @@ def solve_hybrid(
                 cuts_total=len({(v, c) for v, c, _ in cuts}), cuts_active=len(active_cuts),
                 qubo=problem.size(), qubo_build_seconds=round(build_seconds, 6),
                 candidates=[], dp_calls=0, dp_seconds=0.0, dp_states=0, dp_transitions=0,
-                cache_hits=None,   # キャッシュはまだ作っていない（v0.3 で入れたら数を入れる）
+                cache_hits=0,      # v0.4：この反復で DP キャッシュが当たった数（下で dp_cache_hits を写す）
             )
             iteration_log.append(record)
             t0 = time.monotonic()
@@ -262,7 +313,14 @@ def solve_hybrid(
                 anneal_seconds=round(anneal_seconds, 4), anneal_calls_total=totals['anneal_calls'],
                 solutions_returned=report.get('solutions'), solutions_valid=report.get('valid'),
                 violations=dict(report.get('violations', {})),   # 決まりを破った解の、破った内容ごとの数
+                # v0.4：Amplify が返す時間（取れないものは None。推測はしない）
+                amplify_execution_seconds=report.get('execution_seconds'),
+                amplify_queue_seconds=report.get('queue_seconds'),
+                amplify_response_seconds=report.get('response_seconds'),
             )
+            for key in ('execution_seconds', 'queue_seconds'):
+                if report.get(key) is not None:
+                    totals['amplify_' + key] += report[key]
 
             new_cut = False
             for assignment in assignments:
@@ -275,8 +333,7 @@ def solve_hybrid(
                 seen.add(key)
 
                 # 車ごとに、決まった担当を回るいちばん早い順番を DP で求める（予備の配分もここで決まる）
-                routes, spares, new_cuts, vehicle_logs, failure = schedule(
-                    assignment, sensor_limits, vehicle_limits, record)
+                routes, spares, new_cuts, vehicle_logs, failure = schedule(assignment, d_value, record)
                 for vehicle, sensors in new_cuts:
                     # この車にこの担当の組は、この D では（予備を積んでも）無理 → 次の QUBO で選べないようにする
                     cuts.append((vehicle, sensors, d_value))
@@ -319,6 +376,7 @@ def solve_hybrid(
     max_recovered = 0
     max_recovered_by_flow = None   # 最大フローで出した N*
     max_recovered_proven = False   # N* が「本当に最大」と言えるか
+    initial_info = None            # v0.4：初めの計画の改善の記録
     if inst.targets:
         # 段1-a：最大フローで N* と担当を求める（古典の厳密な計算）
         if progress:
@@ -347,10 +405,9 @@ def solve_hybrid(
         flow_record = dict(iteration=0, stage='段1 最大フロー', deadline=None, max_recovered_by_flow=flow['count'],
                            spare_allocations_tried=flow['allocations_tried'], spares_by_flow=sorted(
                                inst.vehicles[v].vehicle_id for v in flow['spares']), candidates=[],
-                           dp_calls=0, dp_seconds=0.0, dp_states=0, dp_transitions=0, cache_hits=None)
+                           dp_calls=0, dp_seconds=0.0, dp_states=0, dp_transitions=0, cache_hits=0)
         iteration_log.append(flow_record)
-        routes, spares, _, vehicle_logs, failure = schedule(flow['assignment'], dict(deadlines),
-                                                            dict(return_deadlines), flow_record)
+        routes, spares, _, vehicle_logs, failure = schedule(flow['assignment'], math.inf, flow_record)
         score = None
         if routes is not None:
             score = _validate_routes(inst, routes, flow['assignment'], deadlines, return_deadlines,
@@ -360,6 +417,56 @@ def solve_hybrid(
             if score is not None
             else dict(status=f'最大フローの担当を時刻表にできない（{failure or "独立検証で不合格"}）', end=None,
                       vehicles=vehicle_logs))
+        # 段1-c（v0.4）：回復数を変えずに、古典の計算で初めの計画の終了時刻を縮める（core/phase2_initial.py）
+        if improve_initial and flow['count'] > 0:
+            t_init = time.monotonic()
+            per_spare = (inst.max_flights(has_spare=True) - inst.max_flights()
+                         if single_sensor_flights else max(spare_capacity.values(), default=0))
+            slots = {v: base_capacity[v] + (per_spare if v in flow['spares'] else 0) for v in base_capacity}
+            min_flight = min((f.flight_min for f in inst.flights), default=0.0)
+            step = {v: min_flight + max(inst.cfg.fleet.charge_min, setup_min) for v in base_capacity}
+
+            def evaluate_assignment(assignment):
+                """担当を車両別 DP で数え、((最後の終了, 合計), {車: 終了}) を返す。予備が足りない・無理なら None."""
+                ends, need_spare = {}, 0
+                for vehicle, sensors in assignment.items():
+                    result = run_dp(vehicle, sensors, math.inf, flow_record)
+                    if result.status != 'FEASIBLE' and spare_total > 0:
+                        result = run_dp(vehicle, sensors, math.inf, flow_record, has_spare=True)
+                        need_spare += 1
+                    if result.status != 'FEASIBLE' or need_spare > spare_total:
+                        return None
+                    timeline = vehicle_timeline(inst, vehicle, result.route)
+                    ends[vehicle] = timeline['end_return'] if inst.end_mode == 'return' else timeline['end_recovery']
+                return (max(ends.values(), default=0.0), sum(ends.values())), ends
+
+            start_assignment = bottleneck_assignment(flow_eligible, earliest, slots, step, flow['count'])
+            candidates = [a for a in (start_assignment, flow['assignment']) if a]
+            initial_info = dict(flow_makespan=None if score is None else round(score[1], 4))
+            best_candidate = None
+            for label, assignment in zip(('bottleneck', 'max_flow'), candidates):
+                if best_candidate is not None:
+                    break      # ボトルネック割当から良い計画ができたら、偏った最大フローの担当からは探さない（DP が重い）
+                improved, value, evaluations, moves = local_search(
+                    assignment, flow_eligible, evaluate_assignment,
+                    deadline_at=min(stop_at, time.monotonic() + max(1.0, 0.1 * time_limit_s)))
+                initial_info[label] = dict(evaluations=evaluations, moves=moves,
+                                           makespan=None if value is None else round(value[0], 4))
+                if value is not None and (best_candidate is None or value < best_candidate[1]):
+                    best_candidate = (improved, value)
+            if best_candidate is not None:
+                assignment = best_candidate[0]
+                new_routes, new_spares, _, new_logs, new_failure = schedule(assignment, math.inf, flow_record)
+                new_score = None if new_routes is None else _validate_routes(
+                    inst, new_routes, assignment, deadlines, return_deadlines, forbidden_assignments,
+                    forbidden_transitions, allow_unserved, new_spares)
+                if new_score is not None and (score is None or new_score < score):
+                    routes, spares, score = new_routes, new_spares, new_score
+                    flow_record['candidates'].append(dict(status='検証済み', source='初めの計画の古典改善',
+                                                          end=round(score[1], 4), unserved=score[0], vehicles=new_logs))
+            initial_info.update(final_makespan=None if score is None else round(score[1], 4),
+                                seconds=round(time.monotonic() - t_init, 4))
+            flow_record['initial_improvement'] = initial_info
         if score is not None:
             best, best_score = dict(routes=routes, spares=spares), score
             stop_reason = 'MAX_FLOW'
@@ -580,7 +687,15 @@ def solve_hybrid(
                 dp_states=totals['dp_states'], dp_transitions=totals['dp_transitions'],
                 qubo_build_seconds=round(totals['qubo_build_seconds'], 4),
                 max_flow_seconds=round(totals['max_flow_seconds'], 4),
-                cuts=len({(v, c) for v, c, _ in cuts}), cache_hits=None, elapsed_seconds=elapsed(),
+                cuts=len({(v, c) for v, c, _ in cuts}), cache_hits=totals['dp_cache_hits'],
+                dp_cache_hits=totals['dp_cache_hits'], dp_cache_misses=totals['dp_cache_misses'],
+                dp_cache_hit_rate=(round(totals['dp_cache_hits'] / (totals['dp_cache_hits'] + totals['dp_cache_misses']), 4)
+                                   if totals['dp_cache_hits'] + totals['dp_cache_misses'] else None),
+                dp_cache_saved_seconds=round(totals['dp_cache_saved_seconds'], 4),
+                amplify_execution_seconds=round(totals['amplify_execution_seconds'], 4),
+                amplify_queue_seconds=round(totals['amplify_queue_seconds'], 4),
+                initial_improvement=initial_info,
+                elapsed_seconds=elapsed(),
             ),
             deadline_history=history,
         )),
