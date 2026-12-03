@@ -262,14 +262,14 @@ class OptimalityStatusRegressionTest(unittest.TestCase):
         self.assertNotEqual(hybrid["optimality"], "PROVEN")
 
     def test_exact_and_tolerance_are_distinguished(self):
-        # 1 台で A → B。最短は 4 分ちょうど、証明済み下界は 2 分（B を単独で回る時刻）→ 差 2 分
+        # 1 台で A → B。最短は 4 分ちょうど。証明済み下界は 3 分（v0.5：2 回目の飛行は 1 回目の 1 分後以降。v0.4 までは 2 分）→ 差 1 分
         drive = floyd([[0, 1, 1], [1, 0, 1], [1, 1, 0]])
         inst = build(drive, [(["A"], 0, 1, [1]), (["B"], 1, 1, [1])], bases=("B1",), builtin=2)
         with patch("core.phase2_hybrid.solve_assignment", return_value=[]):
             loose = solve_hybrid(inst, lambda i, r: None, deadline_step_min=5.0)["steps"]["hybrid"]
             tight = solve_hybrid(inst, lambda i, r: None, deadline_step_min=0.5)["steps"]["hybrid"]
         self.assertEqual(loose["optimality"], "PROVEN_WITHIN_TOLERANCE")
-        self.assertAlmostEqual(loose["optimality_gap_min"], 2.0)
+        self.assertAlmostEqual(loose["optimality_gap_min"], 1.0)
         self.assertEqual(tight["optimality"], "NOT_PROVEN")
 
     def test_exact_proof_when_bounds_meet(self):

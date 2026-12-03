@@ -29,7 +29,7 @@ import time
 
 from .phase2_assignment import build_assignment_model, solve_assignment
 from .phase2_dp import TIME_EPSILON, VehicleResult, solve_vehicle
-from .phase2_bounds import drive_is_shortest_path_closed, shortest_path_closure
+from .phase2_bounds import drive_is_shortest_path_closed, shortest_path_closure, slot_flow_lower_bound
 from .phase2_initial import bottleneck_assignment, local_search
 from .phase2_maxflow import max_recovery
 from .phase2_verify import vehicle_timeline, verify_plan
@@ -42,7 +42,7 @@ def solve_hybrid(
     inst, client_factory, *, allow_unserved=True, deadlines=None, return_deadlines=None,
     forbidden_assignments=(), forbidden_transitions=None, max_iterations=12,
     max_states=50_000, time_limit_s=60, deadline_step_min=1.0, progress=None,
-    use_dp_cache=True, improve_initial=True,
+    use_dp_cache=True, improve_initial=True, use_slot_bound=True,
 ):
     """段1（最大回復数）と段2（締切 D の二分探索）で計画を探し、ルートと探索の記録を返す。
 
@@ -75,6 +75,8 @@ def solve_hybrid(
     capacities = {}          # 予備なしで担当できる数の上限 {車: 数}
     spare_capacity = {}      # 予備を積むと増える担当の数 {車: 数}
     spare_total = max(int(inst.cfg.fleet.spare_total), 0)   # 予備バッテリーの個数（全体）
+    first_launch = {}        # v0.5：車ごとの「最初の離陸」の最短時刻（閉包で計算。下界用）
+    sensors_per_flight = {}  # v0.5：車ごとの、使える飛行の最大基数（下界用）
     for vehicle in range(len(inst.vehicles)):
         max_sensors = 0
         base_point = inst.point_of_base[inst.vehicles[vehicle].base_id]
@@ -83,10 +85,12 @@ def solve_hybrid(
                 continue
             max_sensors = max(max_sensors, len(flight.sensors))
             launch = closure[base_point, inst.point_of_flight[flight_index]] + setup_min
+            first_launch[vehicle] = min(first_launch.get(vehicle, math.inf), launch)
             for sensor, offset in zip(flight.sensors, flight.recover_off):
                 key = (sensor, vehicle)
                 earliest[key] = min(earliest.get(key, math.inf), launch + offset)
         capacities[vehicle] = inst.max_flights() * max_sensors
+        sensors_per_flight[vehicle] = max_sensors
         # 予備を積むと増える担当の数（1 飛行で max_sensors 基まで × 増える回数）
         spare_capacity[vehicle] = (inst.max_flights(has_spare=True) - inst.max_flights()) * max_sensors
         # 担当できる上限（予備を積める場合は予備込み）が 1 以上の車だけを候補にする
@@ -102,6 +106,26 @@ def solve_hybrid(
     costs = {key: cost if math.isfinite(cost) else fallback_cost for key, cost in earliest.items()}
 
     n_targets = len(inst.targets)
+    recover_offset_min = {}
+    for flight in inst.flights:
+        for sensor, offset in zip(flight.sensors, flight.recover_off):
+            recover_offset_min[sensor] = min(recover_offset_min.get(sensor, math.inf), offset)
+    bound_info = {}
+
+    def lower_bound_for(count):
+        """count 基以上を回復する計画の証明済み下界（v0.5：従来の下界と、回復の順番・充電を考えた下界の大きい方）."""
+        simple = _proven_lower(_fastest_times(eligible, earliest), count)
+        if not use_slot_bound or count <= 0:
+            return simple
+        slot = slot_flow_lower_bound(
+            eligible, earliest, first_launch, sensors_per_flight, count=count,
+            min_flight_min=min((f.flight_min for f in inst.flights), default=0.0),
+            charge_min=inst.cfg.fleet.charge_min, setup_min=setup_min, recover_offset_min=recover_offset_min,
+            flights_builtin=inst.max_flights(), flights_per_spare=inst.max_flights(True) - inst.max_flights(),
+            spare_total=spare_total, deadlines=deadlines)
+        bound_info.update(simple=round(simple, 4), slot=None if slot is None else round(slot, 4))
+        return simple if slot is None else max(simple, slot)
+
     cuts = []            # (車, 担当の組, そのときの D)。D 以下の締切ならいつでも「無理」のまま使える
     stats = dict(iterations=0, states=0, variables=0, unresolved=0)
 
@@ -520,7 +544,7 @@ def solve_hybrid(
         # これは「証明済み下界」：どの計画でもこの時刻より前には N* 基目が回復できない
         # v0.3：上の端で切り詰めない（min(…, upper) にすると、下界の誤りが「差 0 ＝ 証明済み」に化けて見えなくなる）。
         # 下界が上の端を超えたら、それは計算の誤りなので bound_errors に記録し、証明には使わない
-        proven_lower = _proven_lower(fastest, max_recovered)
+        proven_lower = lower_bound_for(max_recovered)
         search_lower = min(proven_lower, upper)   # 二分探索はここから始める
         now_state.update(proven_lower=round(proven_lower, 4), search_lower=round(search_lower, 4),
                          best_end=round(upper, 4))
@@ -544,7 +568,7 @@ def solve_hybrid(
                 best, best_score = routes, score
                 max_recovered = n_targets - score[0]
                 upper = score[1]
-                proven_lower = _proven_lower(fastest, max_recovered)
+                proven_lower = lower_bound_for(max_recovered)
                 search_lower = min(proven_lower, upper)
                 now_state.update(proven_lower=round(proven_lower, 4), search_lower=round(search_lower, 4),
                                  best_end=round(upper, 4))
@@ -571,7 +595,7 @@ def solve_hybrid(
     # 段2に入らずに止まった（時間切れなど）ときも、検証済みの計画があれば上の端と証明済み下界は出せる
     if best is not None and max_recovered > 0 and upper is None:
         upper = best_score[1]
-        proven_lower = _proven_lower(_fastest_times(eligible, earliest), max_recovered)
+        proven_lower = lower_bound_for(max_recovered)
         search_lower = None
 
     # 計画が無いとき、「探索で見つからなかった」のか「数学的に無理と証明できた」のかを分ける（v0.3）
@@ -695,6 +719,7 @@ def solve_hybrid(
                 amplify_execution_seconds=round(totals['amplify_execution_seconds'], 4),
                 amplify_queue_seconds=round(totals['amplify_queue_seconds'], 4),
                 initial_improvement=initial_info,
+                lower_bounds=bound_info,
                 elapsed_seconds=elapsed(),
             ),
             deadline_history=history,

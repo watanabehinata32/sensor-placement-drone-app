@@ -170,6 +170,7 @@ class HybridSearchTest(unittest.TestCase):
             result = solve_hybrid(
                 two_vehicle_instance(), lambda iteration, remaining_seconds: None,
                 allow_unserved=True, deadline_step_min=0.5,
+                use_slot_bound=False,   # 下界と上の端に差がある状況で、探索の失敗が下界を動かさないことを確かめる
             )
         hybrid = result["steps"]["hybrid"]
         self.assertTrue(hybrid["has_solution"])
