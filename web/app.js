@@ -821,15 +821,22 @@ function renderPhase3() {
     if (stopMessages[hybrid.stop_reason]) notes.push(stopMessages[hybrid.stop_reason]);
     if (!hybrid.has_solution) notes.push('条件を満たす計画は得られませんでした');
     // 最適性の証明状態（証明できていないときは、そのことをはっきり出す）
+    // v0.3：「全体の最適」は回復数の最大と回復時刻の最短の両方が証明できたときだけ。厳密と許容誤差内は分けて出す
     if (hybrid.optimality === 'PROVEN') {
-      notes.push('この回復数での最短であることを確認できました');
+      notes.push('回復数が最大で、その回復数での最短であることを証明できました（厳密）');
+    } else if (hybrid.optimality === 'PROVEN_WITHIN_TOLERANCE') {
+      notes.push(`回復数が最大で、その回復数での最短との差が ${hybrid.optimality_tolerance_min} 分以内であることを証明できました`
+                 + `（差 ${hybrid.optimality_gap_min} 分）`);
     } else if (hybrid.optimality === 'NOT_PROVEN') {
       const lb = hybrid.lower_bound_proven;
       notes.push('最適性は未証明です（制限時間内に見つけた、検証済みの最良の計画）'
                  + (lb != null ? `・証明済みの下界 ${lb} 分` : ''));
+      if (hybrid.time_optimality === 'PROVEN_EXACT' || hybrid.time_optimality === 'PROVEN_WITHIN_TOLERANCE') {
+        notes.push('この回復数の中では最短（または許容誤差以内）と証明できていますが、回復数が最大かは未証明です');
+      }
     }
     if (hybrid.has_solution && !hybrid.max_recovered_proven) {
-      notes.push('回復数が最大であることも未証明です');
+      notes.push(`回復数が最大であることは未証明です（最大フローによる上界 ${hybrid.max_recovered_by_flow} 基）`);
     }
   } else {
     const step2 = r.steps.step2;

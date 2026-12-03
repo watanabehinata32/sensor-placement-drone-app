@@ -14,10 +14,13 @@
     同じ拠点で担当できるセンサーも同じ車は、どれに積んでも同じなので 1 通りにまとめる）
   予備が 0 個のときは、最大フローを 1 回解くだけ。
 
-前提（これが崩れたら N* は「上限」でしかなくなる。その場合は proven=False を返す）
-  ・1 回の飛行で 1 基だけ回る（複数基を回る飛行があると、回数 ＝ 担当数 が成り立たない）
-  ・車が担当できるセンサー（候補 eligible）は、実際に行って帰ってこられるものだけ
-  ・活動時間の上限（締切）や、通れない順番の指定がない
+この関数が返す数の意味（v0.3 で整理。docs/phase2_hybrid_specification.md 第 6 節）
+  ここで解くのは元の問題を「ゆるめた」問題で、その最大値は元の問題の最大回復数の **上界** である。
+  上界になるための条件は、呼ぶ側（phase2_hybrid.py）が満たす：
+    ・eligible は「その車が回復できる可能性のある組」を 1 つも落とさない（走行は最短経路の閉包で判定する）
+    ・capacity は「その車が担当できる数」を下回らない（飛べる回数 × 1 回の飛行で回れる最大の基数）
+  帰着できるか・離陸地点の間を走れるか・充電の待ち・帰着の締切などは見ていないので、
+  この数がそのまま達成できるとは限らない。実際に検証済みの計画が同じ数を回復できたときだけ、それが最大だと言える。
 """
 import itertools
 
@@ -72,6 +75,8 @@ def max_recovery(eligible, base_capacity, *, spare_total=0, capacity_per_spare=0
     for vehicle in sorted(base_capacity):
         if spare_total <= 0 or capacity_per_spare <= 0 or degree.get(vehicle, 0) <= base_capacity[vehicle]:
             continue
+        # まとめてよい理由（v0.3 で確認）：担当できるセンサーの組が同じ車どうしは、最大フローの上では
+        # 「上限が合計の 1 台」と同じ。どちらに予備を積んでも合計は同じなので、最大の数も同じになる。
         kind = (vehicle_group.get(vehicle, vehicle),
                 frozenset(s for s, vs in eligible.items() if vehicle in vs))
         seen_kinds.setdefault(kind, []).append(vehicle)

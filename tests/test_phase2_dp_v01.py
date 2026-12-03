@@ -298,18 +298,21 @@ class MaxRecoveryProofConditionTest(unittest.TestCase):
         self.assertFalse(drive_is_shortest_path_closed([[0, 1, 5], [1, 0, 1], [5, 1, 0]]))   # 0→2 は 0→1→2 の 2 が最短
         self.assertFalse(drive_is_shortest_path_closed([[0, 1, INF], [1, 0, 1], [1, 1, 0]]))
 
-    def test_not_proven_when_the_table_is_not_shortest_paths(self):
+    def test_flow_bound_holds_when_the_table_is_not_shortest_paths(self):
         # 拠点 → L1 は直接は inf だが、L0 を経由すれば行ける表（最短経路の表になっていない）。
-        # 最大フローは B を担当できないと見て N* = 1 と出すが、本当は A → B で 2 基回れる。
-        # → この表では「証明済み」と言ってはいけない
+        # v0.2 の最大フローは表の値をそのまま見て B を担当できないと判断し N* = 1 と出していた（上界になっていない）。
+        # v0.3 は「最短経路の閉包」で行けるかを判定するので、上界は 2 になり、本当の最大 2（A → B）と一致する
         drive = [[0, 1, INF], [1, 0, 1], [1, 1, 0]]
+        self.assertFalse(drive_is_shortest_path_closed(drive))
         inst = make_instance(drive, [("A", 0, 6, 3), ("B", 1, 6, 3)], charge=0, setup=0)
         self.assertEqual(solve_vehicle(inst, 0, {"A", "B"}).status, "FEASIBLE")
         with patch("core.phase2_hybrid.solve_assignment", return_value=[]):
             out = solve_hybrid(inst, lambda i, r: None)
         hybrid = out["steps"]["hybrid"]
-        self.assertEqual(hybrid["max_recovered_by_flow"], 1)
-        self.assertFalse(hybrid["max_recovered_proven"])
+        self.assertEqual(hybrid["max_recovered_by_flow"], 2)
+        self.assertEqual(hybrid["max_recovered"], 2)
+        self.assertTrue(hybrid["max_recovered_proven"])
+        self.assertFalse(hybrid["optimality_detail"]["drive_table_triangle_inequality"])
 
     def test_not_proven_when_return_is_impossible(self):
         # 行けるが帰れない離陸地点しかない → 最大フローは 1 と言うが、DP で計画にできない → 未証明

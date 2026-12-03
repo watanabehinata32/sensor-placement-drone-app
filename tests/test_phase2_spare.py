@@ -148,14 +148,37 @@ class SpareHybridTest(unittest.TestCase):
 
 class UnprovenMaxRecoveryTest(unittest.TestCase):
     def test_more_recovery_is_still_searched_when_n_star_is_not_proven(self):
-        # 最短経路の表になっていないので、最大フローは 1 基と見積もる（本当は 2 基回れる）
-        drive = [[0, 1, float("inf")], [1, 0, 1], [1, 1, 0]]
-        inst = make_instance(drive, [("A", 0, 6, 3), ("B", 1, 6, 3)], charge=0, setup=0)
-        out = oracle_hybrid(inst)
+        # v0.3 で作り直し（v0.2 の版は「最大フローが上界にならない表」に頼っていたが、v0.3 ではその表でも上界になる）。
+        # 最大フローの担当（A → B1 の車）は B1 に帰れないので時刻表にできない。アニーリングは最初 B だけの担当を返し、
+        # 「もっと多く回復できるか」の探索で 2 基の担当（A → B2 の車）を返す → N* が 1 から 2 に上がる
+        inf = float("inf")
+        drive = [[0, 9, 5, 3], [9, 0, 3, 3], [inf, 3, 0, 3], [1, 3, 3, 0]]
+        inst = make_instance(drive, [("A", 0, 2, 1), ("B", 1, 2, 1)], charge=0, setup=0, max_flights=1,
+                             bases=("B1", "B2"))
+        bad_flow = dict(count=2, assignment={0: frozenset({"A"}), 1: frozenset({"B"})}, spares=[],
+                        allocations_tried=1)
+        both = {0: frozenset({"B"}), 1: frozenset({"A"})}
+        only_b = {0: frozenset({"B"})}
+
+        def annealer(problem, client):
+            if problem.unserved_count == 0:
+                return []                       # 段1の「N* 基を回復する担当を探す」では見つからない、とする
+            wanted = both if problem.max_unserved == 0 else only_b
+            selected = {(s, v) for v, sensors in wanted.items() for s in sensors}
+            selected |= {(s, None) for s in inst.targets if all(s not in ss for ss in wanted.values())}
+            bits = tuple(int(pair in selected) for pair in problem.pairs)
+            found = problem.decode_bits(bits)
+            return [found] if found else []
+
+        with patch("core.phase2_hybrid.max_recovery", return_value=bad_flow), \
+                patch("core.phase2_hybrid.solve_assignment", side_effect=annealer):
+            out = solve_hybrid(inst, lambda i, r: None)
         hybrid = out["steps"]["hybrid"]
-        self.assertEqual(hybrid["max_recovered_by_flow"], 1)
+        self.assertEqual(hybrid["max_recovered_by_flow"], 2)
         self.assertEqual(hybrid["max_recovered"], 2)      # アニーリングが 2 基の担当を見つけたら、N* を上げる
+        self.assertTrue(hybrid["max_recovered_proven"])
         self.assertEqual(out["missing"], [])
+        self.assertEqual(out["violations"], [])
 
 
 if __name__ == "__main__":

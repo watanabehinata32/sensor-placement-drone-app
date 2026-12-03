@@ -15,8 +15,13 @@
 下の端は 2 つに分けて持つ。
   ・証明済み下界 …… 計算で「これより早くは絶対に終わらない」と言える時刻。探索の失敗では上げない
   ・探索上の暫定下限 … 二分探索で使う下の端。D で見つからなければ D まで上げる（証明ではない）
-答えは「制限時間内に見つけた、検証済みの最良の計画」。最短だと言えるのは
-「上の端 − 証明済み下界」が刻み幅以下になったときだけで、そうでなければ「最適性は未証明」と返す。
+答えは「制限時間内に見つけた、検証済みの最良の計画」。
+
+最適性の証明状態（v0.3 で分けた。docs/phase2_hybrid_specification.md 第 10 節）
+  ・回復数の最適性   … 検証済みの計画の回復数 ＝ 最大フローの上界 のときだけ「最大」と言える
+  ・回復時刻の最適性 … 「回復数 N* の計画の中で」上の端 − 証明済み下界 が 0（厳密）か許容誤差以下か
+  ・全体（辞書式）   … 上の 2 つが両方そろったときだけ。回復数が未証明なら、時刻の差が 0 でも全体は未証明
+  厳密（差 0）と、許容誤差（例：1 分）以内は別の状態として返す。
 """
 
 import math
@@ -24,9 +29,12 @@ import time
 
 from .phase2_assignment import build_assignment_model, solve_assignment
 from .phase2_dp import TIME_EPSILON, solve_vehicle
-from .phase2_bounds import drive_is_shortest_path_closed
+from .phase2_bounds import drive_is_shortest_path_closed, shortest_path_closure
 from .phase2_maxflow import max_recovery
+from .phase2_verify import vehicle_timeline, verify_plan
 from .routing import evaluate, route_times
+
+BOUND_TOLERANCE = 1e-6   # 分。上の端と下界がこの差以内なら「差 0（厳密）」とみなす（小数の誤差の分だけ）
 
 
 def solve_hybrid(
@@ -51,10 +59,15 @@ def solve_hybrid(
         for vehicle, transitions in (forbidden_transitions or {}).items()
     }
 
-    # 各（センサー, 車）について「その車が最短で回復できる時刻」を調べる。
+    # 各（センサー, 車）について「その車がどうやっても、これより早くは回復できない時刻」を調べる。
     # ・QUBO の目的（代理の費用）に使う
     # ・締切 D のときに「どうやっても D に間に合わない担当」を外すのに使う
-    # ・二分探索の下の端に使う
+    # ・証明済み下界と、最大フローの候補（行けるかどうか）に使う
+    # v0.3：拠点から離陸地点までの走行は、表の値ではなく「最短経路の閉包」で数える。
+    #   車は別の離陸地点を経由して進めるので、表が三角不等式を満たさないと（実データでも丸めで最大 0.018 分崩れる）
+    #   表の値は「最も早い」にならず、下界や上界の証明が成り立たなくなるため。
+    closure = shortest_path_closure(inst.drive)
+    setup_min = inst.cfg.fleet.launch_setup_min
     eligible = {sensor: [] for sensor in inst.targets}
     earliest = {}
     capacities = {}          # 予備なしで担当できる数の上限 {車: 数}
@@ -62,20 +75,24 @@ def solve_hybrid(
     spare_total = max(int(inst.cfg.fleet.spare_total), 0)   # 予備バッテリーの個数（全体）
     for vehicle in range(len(inst.vehicles)):
         max_sensors = 0
+        base_point = inst.point_of_base[inst.vehicles[vehicle].base_id]
         for flight_index, flight in enumerate(inst.flights):
             if any((sensor, vehicle) in forbidden_assignments or sensor not in eligible for sensor in flight.sensors):
                 continue
             max_sensors = max(max_sensors, len(flight.sensors))
-            launch = inst.drive_from_base(vehicle, flight_index)
+            launch = closure[base_point, inst.point_of_flight[flight_index]] + setup_min
             for sensor, offset in zip(flight.sensors, flight.recover_off):
                 key = (sensor, vehicle)
                 earliest[key] = min(earliest.get(key, math.inf), launch + offset)
         capacities[vehicle] = inst.max_flights() * max_sensors
         # 予備を積むと増える担当の数（1 飛行で max_sensors 基まで × 増える回数）
         spare_capacity[vehicle] = (inst.max_flights(has_spare=True) - inst.max_flights()) * max_sensors
+        # 担当できる上限（予備を積める場合は予備込み）が 1 以上の車だけを候補にする
+        #（v0.3：内蔵の回数が 0 でも、予備を積めば飛べる車を落とさない）
+        most = capacities[vehicle] + (spare_capacity[vehicle] if spare_total > 0 else 0)
         for sensor in eligible:
             key = (sensor, vehicle)
-            if key in earliest and capacities[vehicle]:
+            if key in earliest and most > 0:
                 eligible[sensor].append(vehicle)
     # 走って行けない（inf）組は、費用だけ「いちばん遅い値 + 1」にしておく（QUBO の係数を有限にするため）
     finite_costs = [cost for cost in earliest.values() if math.isfinite(cost)]
@@ -91,7 +108,8 @@ def solve_hybrid(
     # 段1の最大フローも 1 行として残す。結果の steps.hybrid.iteration_log で取り出せる。
     iteration_log = []
     now_state = dict(proven_lower=None, search_lower=None, best_end=None)   # 外側（段1・段2）が書き換える
-    totals = dict(anneal_calls=0, anneal_seconds=0.0, dp_calls=0, dp_seconds=0.0, dp_states=0, dp_transitions=0)
+    totals = dict(anneal_calls=0, anneal_seconds=0.0, dp_calls=0, dp_seconds=0.0, dp_states=0, dp_transitions=0,
+                  qubo_build_seconds=0.0, max_flow_seconds=0.0)
 
     def elapsed():
         """探索を始めてからの秒数."""
@@ -201,11 +219,14 @@ def solve_hybrid(
                 {(v, sensors) for v, sensors, at in cuts if at >= d_value},
                 key=lambda cut: (cut[0], tuple(sorted(cut[1]))),
             )
+            t_build = time.monotonic()
             problem = build_assignment_model(
                 usable, costs, allow_unserved=allow_unserved, cuts=active_cuts,
                 capacities=capacities, unserved_count=unserved_count, max_unserved=max_unserved,
                 spare_capacity=spare_capacity, spare_total=spare_total,
             )
+            build_seconds = time.monotonic() - t_build
+            totals['qubo_build_seconds'] += build_seconds
             stats['variables'] = len(problem.pairs)
             if problem.statically_infeasible:
                 return best_routes, best_score, 'NO_ASSIGNMENT_IN_MODEL'
@@ -220,7 +241,8 @@ def solve_hybrid(
                 deadline=None if deadline is None else round(deadline, 4),
                 lower_bound_proven=now_state['proven_lower'], lower_bound_search=now_state['search_lower'],
                 cuts_total=len({(v, c) for v, c, _ in cuts}), cuts_active=len(active_cuts),
-                qubo=problem.size(), candidates=[], dp_calls=0, dp_seconds=0.0, dp_states=0, dp_transitions=0,
+                qubo=problem.size(), qubo_build_seconds=round(build_seconds, 6),
+                candidates=[], dp_calls=0, dp_seconds=0.0, dp_states=0, dp_transitions=0,
                 cache_hits=None,   # キャッシュはまだ作っていない（v0.3 で入れたら数を入れる）
             )
             iteration_log.append(record)
@@ -313,10 +335,12 @@ def solve_hybrid(
                          for v in range(len(inst.vehicles))}
         # 予備バッテリーの配分も含めて最大を求める（予備を積む車の選び方を全部試す。phase2_maxflow.py）。
         # 1 飛行 1 基でないときの「増える数」は車ごとに違いうるので、いちばん大きい値を使う（上限としては正しい）
+        t_flow = time.monotonic()
         flow = max_recovery(flow_eligible, base_capacity, spare_total=spare_total,
                             capacity_per_spare=(inst.max_flights(has_spare=True) - inst.max_flights()
                                                 if single_sensor_flights else max(spare_capacity.values(), default=0)),
                             vehicle_group={v: veh.base_id for v, veh in enumerate(inst.vehicles)})
+        totals['max_flow_seconds'] += time.monotonic() - t_flow
         max_recovered_by_flow = flow['count']
         # 段1-b：最大フローの担当を DP で時刻表にする（初めの実行可能な計画と、上の端）
         # 段1で決めた予備の配分は「初めの計画」にだけ使う。段2では固定せず、アニーリングが担当と一緒に決め直す
@@ -357,7 +381,9 @@ def solve_hybrid(
         max_recovered = n_targets - best_score[0]
 
     # N* が証明済みか（段2で「回復数をちょうど N*」に固定してよいか）を、ここで判断しておく
-    flow_is_upper_bound = max_recovered_by_flow is not None and drive_is_shortest_path_closed(inst.drive)
+    # v0.3：最大フローの候補は「最短経路の閉包」で判定しているので、表が三角不等式を満たさなくても上界になる
+    #（以前は三角不等式を条件にしていたため、丸め誤差のある実データでは一度も上界として使えなかった）
+    flow_is_upper_bound = max_recovered_by_flow is not None
     n_star_proven = best is not None and (
         max_recovered == n_targets or (flow_is_upper_bound and max_recovered == max_recovered_by_flow))
 
@@ -383,16 +409,12 @@ def solve_hybrid(
     if best is not None and max_recovered > 0 and stop_reason not in ('TIME_LIMIT', 'ANNEALER_ERROR'):
         upper = best_score[1]
         # 下の端：N* 基を回復するなら、どれか 1 基は「各センサーの最短回復時刻」の N* 番目以降になる
-        fastest = sorted(
-            min((earliest[sensor, v] for v in vehicles), default=0.0) if vehicles else math.inf
-            for sensor, vehicles in eligible.items()
-        )
+        fastest = _fastest_times(eligible, earliest)
         # これは「証明済み下界」：どの計画でもこの時刻より前には N* 基目が回復できない
-        proven_lower = fastest[max_recovered - 1]
-        if not math.isfinite(proven_lower):
-            proven_lower = 0.0
-        proven_lower = min(proven_lower, upper)
-        search_lower = proven_lower   # 二分探索はここから始める
+        # v0.3：上の端で切り詰めない（min(…, upper) にすると、下界の誤りが「差 0 ＝ 証明済み」に化けて見えなくなる）。
+        # 下界が上の端を超えたら、それは計算の誤りなので bound_errors に記録し、証明には使わない
+        proven_lower = _proven_lower(fastest, max_recovered)
+        search_lower = min(proven_lower, upper)   # 二分探索はここから始める
         now_state.update(proven_lower=round(proven_lower, 4), search_lower=round(search_lower, 4),
                          best_end=round(upper, 4))
         def fix_or_cap():
@@ -415,8 +437,8 @@ def solve_hybrid(
                 best, best_score = routes, score
                 max_recovered = n_targets - score[0]
                 upper = score[1]
-                proven_lower = min(fastest[max_recovered - 1], upper) if math.isfinite(fastest[max_recovered - 1]) else 0.0
-                search_lower = proven_lower
+                proven_lower = _proven_lower(fastest, max_recovered)
+                search_lower = min(proven_lower, upper)
                 now_state.update(proven_lower=round(proven_lower, 4), search_lower=round(search_lower, 4),
                                  best_end=round(upper, 4))
                 history.append(dict(deadline=round(deadline, 2), found=True, end=round(score[1], 2),
@@ -439,30 +461,70 @@ def solve_hybrid(
         else:
             stop_reason = 'DEADLINE_CONVERGED'
 
-    # 最適性の証明状態（最短と言えるのは、上の端と「証明済み」下界の差が刻み幅以下のときだけ）
+    # 段2に入らずに止まった（時間切れなど）ときも、検証済みの計画があれば上の端と証明済み下界は出せる
+    if best is not None and max_recovered > 0 and upper is None:
+        upper = best_score[1]
+        proven_lower = _proven_lower(_fastest_times(eligible, earliest), max_recovered)
+        search_lower = None
+
+    # ---- 最適性の証明状態（v0.3 で 3 つに分けた）--------------------------------------------
+    # 下界・上界の食い違い（起きたら計算の誤り。証明には使わず、記録だけ残す）
+    bound_errors = []
+    if max_recovered_by_flow is not None and max_recovered > max_recovered_by_flow:
+        bound_errors.append(f'回復数 {max_recovered} が最大フローの上界 {max_recovered_by_flow} を超えた')
+    if upper is not None and proven_lower is not None and proven_lower > upper + BOUND_TOLERANCE:
+        bound_errors.append(f'証明済み下界 {proven_lower:.6f} が見つけた計画 {upper:.6f} を超えた')
+
+    # ① 回復数の最適性
+    #   最大フローは「行けるなら担当できる（行けるかは最短経路の閉包で判定）」「担当できる数は飛べる回数 ×
+    #   1 飛行の最大基数」という、本当よりゆるい条件で解いているので、その数は最大回復数の上界になる。
+    #   検証済みの計画がその上界と同じ数を回復できていれば、それが最大だと言える。
+    #   （帰着できない・離陸地点間を走れない・締切に間に合わない、などで上界まで届かなければ未証明）
+    max_recovered_proven = best is not None and not bound_errors and (
+        max_recovered == n_targets or (flow_is_upper_bound and max_recovered == max_recovered_by_flow))
+
+    # ② 回復数を N*（＝見つけた計画の回復数）に固めたときの、回復時刻の最適性
+    #   証明済み下界は「N* 基以上を回復する、どの計画の終了時刻よりも小さいか等しい」値。
+    #   差が 0（小数の誤差以内）なら厳密、許容誤差（deadline_step_min）以内なら「許容誤差内」。
+    gap = None
+    if best is None:
+        time_optimality = 'NO_SOLUTION'
+    elif max_recovered == 0:
+        time_optimality = 'PROVEN_EXACT'      # 何も回復しない計画の終了時刻は 0
+        gap = 0.0
+    elif upper is not None and proven_lower is not None and not bound_errors:
+        gap = max(upper - proven_lower, 0.0)
+        if gap <= BOUND_TOLERANCE:
+            time_optimality = 'PROVEN_EXACT'
+        elif gap <= deadline_step_min:
+            time_optimality = 'PROVEN_WITHIN_TOLERANCE'
+        else:
+            time_optimality = 'NOT_PROVEN'
+    else:
+        time_optimality = 'NOT_PROVEN'
+
+    # ③ 全体（辞書式）の最適性：①と②の両方がそろったときだけ。
+    #   v0.2 では②だけで PROVEN にしていたため、回復数が未証明でも PROVEN と出ることがあった（v0.3 で修正）
     if best is None:
         optimality = 'NO_SOLUTION'
-    elif max_recovered == 0:
-        optimality = 'PROVEN' if not inst.targets else 'NOT_PROVEN'
-    elif upper is not None and proven_lower is not None and upper - proven_lower <= deadline_step_min:
+    elif max_recovered_proven and time_optimality == 'PROVEN_EXACT':
         optimality = 'PROVEN'
+    elif max_recovered_proven and time_optimality == 'PROVEN_WITHIN_TOLERANCE':
+        optimality = 'PROVEN_WITHIN_TOLERANCE'
     else:
         optimality = 'NOT_PROVEN'
-    # 回復数の最大（N*）が証明済みと言える条件
-    #   最大フローは「行きに走って行ける組なら担当できる」「担当できる数は飛べる回数 × 1 飛行の最大基数」という
-    #   ゆるめた（＝本当より有利な）条件で解いているので、その数は本当の最大の「上限」になる。
-    #   ただしこれは、走行時間の表が最短経路の表（三角不等式が成り立つ）のときだけ。そうでないと
-    #   「拠点から直接は行けないが、途中を経由すれば行ける」点を見落とし、上限にならないことがある。
-    #   実際に検証済みの計画がその上限と同じ数を回復できていれば、それが最大だと言える。
-    #   （帰着できない・離陸地点間を走れない・締切に間に合わない、といった理由で上限まで届かなければ未証明）
-    max_recovered_proven = best is not None and (
-        max_recovered == n_targets or (flow_is_upper_bound and max_recovered == max_recovered_by_flow))
 
     routes = best['routes'] if best is not None else {}
     spares = best['spares'] if best is not None else frozenset()
     ev = evaluate(inst, routes, spares=spares)
+    # 採用した計画を、DP とは別の数え方（phase2_verify.py）で最後にもう一度確かめる
+    final_check = verify_plan(
+        inst, routes, spares, deadlines=deadlines, return_deadlines=return_deadlines,
+        forbidden_assignments=forbidden_assignments, forbidden_transitions=forbidden_transitions,
+        allow_unserved=allow_unserved,
+    ) if best is not None else dict(violations=[])
     return dict(
-        inst=inst, routes=routes, eval=ev, missing=ev['missing'], violations=[],
+        inst=inst, routes=routes, eval=ev, missing=ev['missing'], violations=final_check['violations'],
         steps=dict(hybrid=dict(
             iterations=stats['iterations'], cuts=len({(v, s) for v, s, _ in cuts}),
             assignment_variables=stats['variables'], flight_candidates=len(inst.flights),
@@ -479,11 +541,33 @@ def solve_hybrid(
             lower_bound_proven=None if proven_lower is None else round(proven_lower, 2),
             lower_bound_search=None if search_lower is None else round(search_lower, 2),
             optimality=optimality,
+            # v0.3：証明状態の内訳（回復数・回復時刻・全体を分けて持つ）
+            time_optimality=time_optimality,
+            optimality_gap_min=None if gap is None else round(gap, 6),
+            optimality_tolerance_min=deadline_step_min,
+            optimality_detail=dict(
+                recovery_count='PROVEN_MAX' if max_recovered_proven else (
+                    'NO_SOLUTION' if best is None else 'NOT_PROVEN'),
+                recovery_count_found=max_recovered,
+                recovery_count_upper_bound=max_recovered_by_flow,
+                time_given_count=time_optimality,
+                makespan_upper=None if upper is None else round(upper, 6),
+                lower_bound_proven=None if proven_lower is None else round(proven_lower, 6),
+                lower_bound_search=None if search_lower is None else round(search_lower, 6),
+                gap_min=None if gap is None else round(gap, 6),
+                tolerance_min=deadline_step_min,
+                overall=optimality,
+                bound_errors=bound_errors,
+                drive_table_triangle_inequality=drive_is_shortest_path_closed(inst.drive),
+            ),
+            verified=best is not None and not final_check['violations'],
             iteration_log=iteration_log,
             totals=dict(
                 anneal_calls=totals['anneal_calls'], anneal_seconds=round(totals['anneal_seconds'], 4),
                 dp_calls=totals['dp_calls'], dp_seconds=round(totals['dp_seconds'], 4),
                 dp_states=totals['dp_states'], dp_transitions=totals['dp_transitions'],
+                qubo_build_seconds=round(totals['qubo_build_seconds'], 4),
+                max_flow_seconds=round(totals['max_flow_seconds'], 4),
                 cuts=len({(v, c) for v, c, _ in cuts}), cache_hits=None, elapsed_seconds=elapsed(),
             ),
             deadline_history=history,
@@ -496,38 +580,47 @@ def _validate_routes(
     inst, routes, assignment, deadlines, return_deadlines,
     forbidden_assignments, forbidden_transitions, allow_unserved, spares=frozenset(),
 ):
-    """Recompute the schedule from restored flight indices and score valid plans."""
+    """DP が返したルートを、DP とは別の数え方（phase2_verify.verify_plan）で確かめ、合格なら (未回収数, 終了時刻).
+
+    v0.3：以前は DP と同じ式（routing.route_times）で確かめていたので、式そのものの誤りは見つけられなかった。
+    今は表から時刻を数え直す独立の検証に通し、さらに DP 側の時刻と食い違わないことも確かめる。
+    """
     if routes.keys() != assignment.keys():
         return None
-    if any(vehicle not in routes and deadline < 0 for vehicle, deadline in return_deadlines.items()):
+    check = verify_plan(
+        inst, routes, spares, deadlines=deadlines, return_deadlines=return_deadlines,
+        forbidden_assignments=forbidden_assignments, forbidden_transitions=forbidden_transitions,
+        allow_unserved=allow_unserved,
+    )
+    if check['violations']:
         return None
-    if len(set(spares)) > max(int(inst.cfg.fleet.spare_total), 0):
-        return None               # 予備を、ある数より多く積んでいる
-    recovered = set()
-    end_time = 0.0
     for vehicle, route in routes.items():
-        launches, end_recovery, end_return = route_times(inst, vehicle, route)
-        end = end_return if inst.end_mode == 'return' else end_recovery
-        if not math.isfinite(end) or not math.isfinite(end_return) or len(route) > inst.max_flights(vehicle in spares):
+        served = {sensor for flight_index in route for sensor in inst.flights[flight_index].sensors}
+        if served != set(assignment[vehicle]):
             return None
-        if end_return > return_deadlines.get(vehicle, math.inf) + TIME_EPSILON:
+        # DP・時刻表（route_times）の時刻と、独立に数えた時刻が同じか
+        timeline = vehicle_timeline(inst, vehicle, route)
+        _, end_recovery, end_return = route_times(inst, vehicle, route)
+        if abs(end_recovery - timeline['end_recovery']) > 1e-6 or abs(end_return - timeline['end_return']) > 1e-6:
             return None
-        if forbidden_transitions.get(vehicle, frozenset()).intersection(zip(route, route[1:])):
-            return None
-        served = set()
-        for flight_index, launch in zip(route, launches):
-            flight = inst.flights[flight_index]
-            for sensor, offset in zip(flight.sensors, flight.recover_off):
-                if (
-                    sensor in served or sensor in recovered or (sensor, vehicle) in forbidden_assignments
-                    or launch + offset > deadlines.get(sensor, math.inf) + TIME_EPSILON
-                ):
-                    return None
-                served.add(sensor)
-        if served != assignment[vehicle]:
-            return None
-        recovered.update(served)
-        end_time = max(end_time, end)
-    if not recovered <= set(inst.targets) or (not allow_unserved and len(recovered) != len(inst.targets)):
-        return None
-    return len(inst.targets) - len(recovered), end_time
+    return check['unserved'], check['makespan']
+
+
+def _fastest_times(eligible, earliest):
+    """各センサーの「どの車でも、これより早くは回復できない時刻」を小さい順に並べたもの."""
+    return sorted(
+        min((earliest[sensor, v] for v in vehicles), default=math.inf)
+        for sensor, vehicles in eligible.items()
+    )
+
+
+def _proven_lower(fastest, count):
+    """count 基を回復する計画の終了時刻の証明済み下界 ＝ 各センサーの最短回復時刻の count 番目.
+
+    count 基の回復時刻はどれも各自の最短以上なので、その最大は「最短を小さい順に並べた count 番目」以上になる。
+    終了を「全車帰着」で測るときも、帰着 ≥ 回復なので同じ値が下界になる。
+    """
+    if count <= 0:
+        return 0.0
+    value = fastest[count - 1]
+    return value if math.isfinite(value) else 0.0

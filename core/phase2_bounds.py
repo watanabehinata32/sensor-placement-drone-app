@@ -29,6 +29,21 @@ def vehicle_lower_bound(inst, sensors):
     return total
 
 
+def shortest_path_closure(drive):
+    """走行時間の表の「最短経路の閉包」（Floyd–Warshall）. closure[a, c] ＝ 表の区間をつないで a から c へ行く最短.
+
+    v0.3 で追加。DP や時刻表は表の値（drive）をそのまま使うが、車は離陸地点を経由しながら進むので、
+    ある離陸地点に着ける最も早い時刻は「表の区間をつないだ最短」以上になる。
+    だから「これより早くは無理」（下界）や「行けるかどうか」（最大フローの候補）は closure で判断すれば、
+    表が三角不等式を満たさなくても（丸め誤差・手で作った表・一部だけ書き換えた表）正しい。
+    表がもともと最短経路の表なら closure ＝ drive。
+    """
+    closure = np.array(drive, dtype=float)
+    for middle in range(len(closure)):
+        np.minimum(closure, closure[:, [middle]] + closure[[middle], :], out=closure)
+    return closure
+
+
 def drive_is_shortest_path_closed(drive, tolerance=1e-9):
     """走行時間の表が「最短経路の表」になっているか（三角不等式 d[a,c] ≤ d[a,b] + d[b,c] がすべて成り立つか）.
 
