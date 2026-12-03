@@ -30,7 +30,7 @@ import time
 from .phase2_assignment import build_assignment_model, solve_assignment
 from .phase2_dp import TIME_EPSILON, VehicleResult, solve_vehicle
 from .phase2_bounds import drive_is_shortest_path_closed, shortest_path_closure, slot_flow_lower_bound
-from .phase2_initial import bottleneck_assignment, local_search
+from .phase2_initial import bottleneck_assignment, iterated_local_search, local_search
 from .phase2_maxflow import max_recovery
 from .phase2_verify import vehicle_timeline, verify_plan
 from .routing import evaluate, route_times
@@ -42,7 +42,8 @@ def solve_hybrid(
     inst, client_factory, *, allow_unserved=True, deadlines=None, return_deadlines=None,
     forbidden_assignments=(), forbidden_transitions=None, max_iterations=12,
     max_states=50_000, time_limit_s=60, deadline_step_min=1.0, progress=None,
-    use_dp_cache=True, improve_initial=True, use_slot_bound=True,
+    use_dp_cache=True, improve_initial=True, use_slot_bound=True, use_pair_proxy=True,
+    deadline_strategy='bisect', classical_only=False,
 ):
     """段1（最大回復数）と段2（締切 D の二分探索）で計画を探し、ルートと探索の記録を返す。
 
@@ -111,6 +112,27 @@ def solve_hybrid(
         for sensor, offset in zip(flight.sensors, flight.recover_off):
             recover_offset_min[sensor] = min(recover_offset_min.get(sensor, math.inf), offset)
     bound_info = {}
+
+    # v0.5：割当 QUBO の 2 次の代理費用。同じ車が s と t を担当すると、少なくとも
+    #   充電 1 回分の間隔（最短の飛行 ＋ max(充電, 準備)）＋ 2 基の離陸地点の間の移動（閉包の最短）
+    # だけ遅くなる、という目安。実データで実際の最後の回復時刻との順位相関が 0.45 → 0.89（良い解の近く）。
+    pair_costs = None
+    if use_pair_proxy:
+        gap_min = min((f.flight_min for f in inst.flights), default=0.0) + max(inst.cfg.fleet.charge_min, setup_min)
+        points_of = {}
+        for index, flight in enumerate(inst.flights):
+            for sensor in flight.sensors:
+                points_of.setdefault(sensor, set()).add(inst.point_of_flight[index])
+        pair_costs = {}
+        sensor_list = sorted(eligible)
+        for i, s_a in enumerate(sensor_list):
+            for s_b in sensor_list[i + 1:]:
+                travel = min((closure[p, q] for p in points_of.get(s_a, ()) for q in points_of.get(s_b, ())),
+                             default=math.inf)
+                if not math.isfinite(travel):
+                    continue
+                for vehicle in set(eligible[s_a]) & set(eligible[s_b]):
+                    pair_costs[vehicle, s_a, s_b] = gap_min + travel
 
     def lower_bound_for(count):
         """count 基以上を回復する計画の証明済み下界（v0.5：従来の下界と、回復の順番・充電を考えた下界の大きい方）."""
@@ -298,7 +320,7 @@ def solve_hybrid(
             problem = build_assignment_model(
                 usable, costs, allow_unserved=allow_unserved, cuts=active_cuts,
                 capacities=capacities, unserved_count=unserved_count, max_unserved=max_unserved,
-                spare_capacity=spare_capacity, spare_total=spare_total,
+                spare_capacity=spare_capacity, spare_total=spare_total, pair_costs=pair_costs,
             )
             build_seconds = time.monotonic() - t_build
             totals['qubo_build_seconds'] += build_seconds
@@ -478,6 +500,13 @@ def solve_hybrid(
                                            makespan=None if value is None else round(value[0], 4))
                 if value is not None and (best_candidate is None or value < best_candidate[1]):
                     best_candidate = (improved, value)
+            if classical_only and best_candidate is not None:
+                # 比較用：アニーリングの代わりに、残りの時間をすべて古典の反復局所探索に使う
+                improved, value, rounds = iterated_local_search(
+                    best_candidate[0], best_candidate[1][0], flow_eligible,
+                    evaluate_assignment, deadline_at=stop_at)
+                initial_info['classical_only_rounds'] = rounds
+                best_candidate = (improved, (value, 0.0))
             if best_candidate is not None:
                 assignment = best_candidate[0]
                 new_routes, new_spares, _, new_logs, new_failure = schedule(assignment, math.inf, flow_record)
@@ -520,7 +549,7 @@ def solve_hybrid(
 
     # N* が未証明なら、段2に入る前に「もっと多く回復できる担当」を、時間の締切なしで探しておく
     #（見つかれば N* を 1 つずつ上げる。アニーリングで見つからなくても「無理」とは言わない）
-    while best is not None and not n_star_proven and allow_unserved and max_recovered < n_targets \
+    while best is not None and not n_star_proven and not classical_only and allow_unserved and max_recovered < n_targets \
             and stop_reason not in ('TIME_LIMIT', 'ANNEALER_ERROR'):
         plan, score, why = search(None, None, f'段1（{max_recovered + 1} 基以上を回復できるか）',
                                   stop_when_found=True, max_unserved=n_targets - max_recovered - 1)
@@ -537,7 +566,9 @@ def solve_hybrid(
     upper = None
     proven_lower = None      # 証明済み下界（計算で言える「これより早くは無理」）
     search_lower = None      # 探索上の暫定下限（二分探索の下の端。証明ではない）
-    if best is not None and max_recovered > 0 and stop_reason not in ('TIME_LIMIT', 'ANNEALER_ERROR'):
+    if classical_only and best is not None:
+        stop_reason = 'CLASSICAL_ONLY'      # 比較用：段2（アニーリング）は行わない
+    if best is not None and max_recovered > 0 and stop_reason not in ('TIME_LIMIT', 'ANNEALER_ERROR', 'CLASSICAL_ONLY'):
         upper = best_score[1]
         # 下の端：N* 基を回復するなら、どれか 1 基は「各センサーの最短回復時刻」の N* 番目以降になる
         fastest = _fastest_times(eligible, earliest)
@@ -556,8 +587,24 @@ def solve_hybrid(
                 return n_targets - max_recovered, None          # 証明済み：ちょうど N* 基
             return None, n_targets - max_recovered              # 未証明：N* 基以上（未回収はこの数以下）
 
-        while upper - search_lower > deadline_step_min:
-            deadline = (search_lower + upper) / 2
+        # v0.5：締切の決め方 'bisect'（中点）／'descend'（上の端から 2 割だけ下げる）。
+        # 暫定下限は証明ではないので、差が詰まっても時間が残り、証明済み下界との差があれば
+        # 暫定下限を証明済み下界に戻して探し直す（アニーリングは毎回結果が変わり、カットは残る）。
+        ratio = 0.2 if deadline_strategy == 'descend' else 0.5
+        researches = 0
+        while True:
+            if upper - search_lower <= deadline_step_min:
+                if (upper - proven_lower > deadline_step_min and researches < 3
+                        and stop_at - time.monotonic() > 0 and search_lower > proven_lower):
+                    researches += 1
+                    history.append(dict(deadline=None, found=False, reason='RESEARCH',
+                                        search_lower_reset_to=round(proven_lower, 2)))
+                    search_lower = proven_lower
+                    now_state['search_lower'] = round(search_lower, 4)
+                    continue
+                stop_reason = 'DEADLINE_CONVERGED'
+                break
+            deadline = upper - ratio * (upper - search_lower)
             exact_unserved, cap_unserved = fix_or_cap()
             routes, score, why = search(
                 deadline, exact_unserved, f'段2（締切 D = {deadline:.1f} 分）', stop_when_found=True,
@@ -589,8 +636,6 @@ def solve_hybrid(
             # 「D では無理」と証明できたわけではないので、証明済み下界（proven_lower）は上げない
             search_lower = deadline
             now_state['search_lower'] = round(search_lower, 4)
-        else:
-            stop_reason = 'DEADLINE_CONVERGED'
 
     # 段2に入らずに止まった（時間切れなど）ときも、検証済みの計画があれば上の端と証明済み下界は出せる
     if best is not None and max_recovered > 0 and upper is None:

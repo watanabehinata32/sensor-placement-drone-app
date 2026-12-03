@@ -96,3 +96,34 @@ def local_search(assignment, eligible, evaluate, *, deadline_at, max_evaluations
                 moves += 1
                 break
     return current, score, evaluations, moves
+
+
+def iterated_local_search(assignment, score, eligible, evaluate, *, deadline_at, seed=0, max_moves=3):
+    """v0.5：比較用の「古典のみ」方式。時間いっぱい「でたらめに 1〜max_moves 手動かす → 局所探索」をくり返す.
+
+    担当の数は変えない（回復数はそのまま）。戻り値: (最良の担当, その評価, 試した回数)
+    """
+    import random
+    rng = random.Random(seed)
+    best, best_score = {v: frozenset(s) for v, s in assignment.items() if s}, score
+    rounds = 0
+    while time.monotonic() < deadline_at:
+        rounds += 1
+        trial = dict(best)
+        for _ in range(rng.randint(1, max_moves)):
+            owners = [v for v, s in trial.items() if s]
+            if not owners:
+                break
+            v = rng.choice(owners)
+            s = rng.choice(sorted(trial[v]))
+            others = [w for w in eligible.get(s, ()) if w != v]
+            if not others:
+                continue
+            w = rng.choice(others)
+            trial[v] = trial[v] - {s}
+            trial[w] = trial.get(w, frozenset()) | {s}
+        trial = {v: s for v, s in trial.items() if s}
+        improved, value, _, _ = local_search(trial, eligible, evaluate, deadline_at=deadline_at)
+        if value is not None and (best_score is None or value[0] < best_score):
+            best, best_score = improved, value[0]
+    return best, best_score, rounds

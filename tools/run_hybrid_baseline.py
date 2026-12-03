@@ -159,16 +159,22 @@ def main():
     parser.add_argument('--label', default='v0.4')
     parser.add_argument('--no-initial', action='store_true', help='段1の初めの計画の古典改善を切る（効果を分けて測る）')
     parser.add_argument('--no-cache', action='store_true', help='DP キャッシュを切る')
+    parser.add_argument('--strategy', default='bisect', choices=['bisect', 'descend'], help='v0.5：締切の決め方')
+    parser.add_argument('--no-pair-proxy', action='store_true', help='v0.5：2 次の代理費用を切る（v0.4 と同じ QUBO）')
+    parser.add_argument('--no-slot-bound', action='store_true', help='v0.5：新しい下界を切る')
+    parser.add_argument('--classical-only', action='store_true', help='v0.5：アニーリングを使わず、時間いっぱい古典の局所探索')
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     settings = dict(anneal_ms=args.anneal_ms, time_limit_s=args.time_limit_s, deadline_step_min=args.deadline_step_min,
                     end_mode=args.end_mode, max_iterations=12, max_states=50000,
-                    improve_initial=not args.no_initial, use_dp_cache=not args.no_cache)
+                    improve_initial=not args.no_initial, use_dp_cache=not args.no_cache,
+                    deadline_strategy=args.strategy, use_pair_proxy=not args.no_pair_proxy,
+                    use_slot_bound=not args.no_slot_bound, classical_only=args.classical_only)
     record = dict(created=stamp, environment=environment(), settings=settings, runs=[])
 
     token = amplify_token()
-    if not token:
+    if not token and not args.classical_only:
         inst, info, timing = load_problem(args.end_mode)
         record.update(status='NOT_RUN', reason='AMPLIFY_TOKEN が無いため、Amplify を使う計算は実施していない',
                       problem=info, preprocess_timing=timing)
@@ -183,7 +189,9 @@ def main():
 
             out = solve_hybrid(inst, client_factory, time_limit_s=args.time_limit_s,
                                deadline_step_min=args.deadline_step_min,
-                               improve_initial=not args.no_initial, use_dp_cache=not args.no_cache)
+                               improve_initial=not args.no_initial, use_dp_cache=not args.no_cache,
+                               deadline_strategy=args.strategy, use_pair_proxy=not args.no_pair_proxy,
+                               use_slot_bound=not args.no_slot_bound, classical_only=args.classical_only)
             wall = time.monotonic() - started
             row = summarize(out, info, timing, wall, settings)
             row['run'] = run + 1
