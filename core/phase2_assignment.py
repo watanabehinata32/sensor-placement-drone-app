@@ -133,7 +133,7 @@ def _bounded_slack(generator, limit):
 
 
 def build_assignment_model(eligible, costs, *, allow_unserved, cuts=(), capacities=None, unserved_count=None,
-                           spare_capacity=None, spare_total=0, max_unserved=None):
+                           spare_capacity=None, spare_total=0, max_unserved=None, pair_costs=None):
     """担当変数と、任意の未回収変数・担当上限・完全一致カットを組み立てる。
 
     unserved_count … 締切 D の段で使う。「未回収はちょうど この数」という決まりを足す
@@ -143,6 +143,8 @@ def build_assignment_model(eligible, costs, *, allow_unserved, cuts=(), capaciti
                      担当の上限を「予備なしの上限 ＋ 増える数 × b[車]」にする
     spare_total    … 予備バッテリーの個数。「b の合計 ≤ この数」という決まりを足す
     担当 x と予備 b を同じ QUBO で同時に決める（2026-11-20 ひなたさん指示）。
+    pair_costs     … v0.5：{(車, センサー s, センサー t): 費用}。s と t を同じ車が担当したときの代理費用
+                     （充電 1 回分 ＋ 2 基の離陸地点の間の移動）。1 次の費用とまとめて正規化する
     """
     cuts = tuple(dict.fromkeys((vehicle, frozenset(sensors)) for vehicle, sensors in cuts))
     try:
@@ -161,11 +163,20 @@ def build_assignment_model(eligible, costs, *, allow_unserved, cuts=(), capaciti
     if any(not isfinite(weight) for weight in weights):
         raise ValueError('担当の代理費用は有限値で指定してください')
 
-    # 代理費用の総変動幅を1以下にする。未回収1基のペナルティ2がその幅を上回る。
-    scale = max((abs(weight) for weight in weights), default=0) or 1
-    scaled_weights = [weight / scale for weight in weights]
-    span = fsum(abs(weight) for weight in scaled_weights) or 1
-    proxy_weights = iter(weight / span for weight in scaled_weights)
+    # 2 次の代理費用（v0.5）：両方の担当変数がある組だけ使う
+    pair_terms = []
+    eligible_pairs = set(pairs)
+    for (vehicle, s, t), cost in (pair_costs or {}).items():
+        if s != t and (s, vehicle) in eligible_pairs and (t, vehicle) in eligible_pairs:
+            if not isfinite(float(cost)):
+                raise ValueError('組の代理費用は有限値で指定してください')
+            pair_terms.append((vehicle, s, t, float(cost)))
+
+    # 代理費用（1 次と 2 次の係数の絶対値の和）を 1 にする。目的の総変動幅は 1 以下になり、
+    # 未回収 1 基のペナルティ 2 がその幅を上回る（回復数が優先）。
+    scale = max([abs(weight) for weight in weights] + [abs(t[3]) for t in pair_terms], default=0) or 1
+    span = (fsum(abs(weight) / scale for weight in weights) + fsum(abs(t[3]) / scale for t in pair_terms)) or 1
+    proxy_weights = iter(weight / scale / span for weight in weights)
     # 不正なビット列を含めた目的値の総変動幅より、ハード罰則1件を重くする。
     hard_weight = 2 + (2 * len(choices) if allow_unserved else 0)
 
@@ -183,6 +194,8 @@ def build_assignment_model(eligible, costs, *, allow_unserved, cuts=(), capaciti
             by_vehicle.setdefault(vehicle, {})[sensor] = bit
     for total in totals.values():
         model += hard_weight * (total - 1) ** 2
+    for vehicle, s, t, cost in pair_terms:
+        model += cost / scale / span * by_vehicle[vehicle][s] * by_vehicle[vehicle][t]
 
     # 予備バッテリーの変数 b[車]：予備の個数が 1 以上で、予備なしの上限より担当できるセンサーが多い車にだけ作る
     #（担当できる数が上限以下の車は、予備を積んでも意味がないため）

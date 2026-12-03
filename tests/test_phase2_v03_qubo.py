@@ -40,13 +40,25 @@ def all_energies(problem):
     return bits[:, :len(decision_ids)].astype(int), energy
 
 
-def proxy_weights(costs, pairs):
-    """代理費用の正規化を、実装とは別に書き直したもの（Σ|重み| ＝ 1）."""
+def proxy_weights(costs, pairs, pair_costs=None):
+    """代理費用の正規化を、実装とは別に書き直したもの（1 次と 2 次の係数の Σ|重み| ＝ 1）.
+
+    戻り値: 決定ベクトル → 目的の値 を計算する関数（v0.5 で 2 次の費用に対応）
+    """
     raw = [float(costs[s, v]) for s, v in pairs if v is not None]
-    scale = max((abs(w) for w in raw), default=0) or 1
-    span = sum(abs(w) / scale for w in raw) or 1
+    quad = [(v, s, t, float(c)) for (v, s, t), c in (pair_costs or {}).items()
+            if s != t and (s, v) in pairs and (t, v) in pairs]
+    scale = max([abs(w) for w in raw] + [abs(q[3]) for q in quad], default=0) or 1
+    span = (sum(abs(w) / scale for w in raw) + sum(abs(q[3]) / scale for q in quad)) or 1
     it = iter(w / scale / span for w in raw)
-    return {(s, v): (next(it) if v is not None else 2.0) for s, v in pairs}
+    linear = {(s, v): (next(it) if v is not None else 2.0) for s, v in pairs}
+
+    def objective(decision):
+        chosen = {p for p, b in zip(pairs, decision) if b}
+        value = sum(linear[p] for p in chosen)
+        value += sum(c / scale / span for v, s, t, c in quad if (s, v) in chosen and (t, v) in chosen)
+        return value
+    return objective
 
 
 def independent_check(spec, pairs, decision):
@@ -100,6 +112,9 @@ def random_spec(rng):
             spec["unserved_count"] = rng.randint(0, len(sensors))
         elif pick < 0.6:
             spec["max_unserved"] = rng.randint(0, len(sensors) - 1)
+    if rng.random() < 0.5:   # v0.5：同じ車の 2 基に付く 2 次の代理費用
+        spec["pair_costs"] = {(v, s, t): rng.choice([0, 2, 30.5])
+                              for v in vehicles for s in sensors for t in sensors if s < t}
     for _ in range(rng.randint(0, 2)):
         v = rng.choice(vehicles)
         options = [s for s in sensors if v in eligible[s]]
@@ -112,6 +127,7 @@ def build(spec):
         spec["eligible"], spec["costs"], allow_unserved=spec["allow_unserved"], cuts=spec["cuts"],
         capacities=spec["capacities"], unserved_count=spec["unserved_count"], max_unserved=spec["max_unserved"],
         spare_capacity=spec["spare_capacity"], spare_total=spec["spare_total"],
+        pair_costs=spec.get("pair_costs"),
     )
 
 
@@ -125,7 +141,7 @@ class ExhaustiveQuboTest(unittest.TestCase):
             n_bits = len(problem.model.variables)
             if n_bits > 18:
                 continue
-            weights = proxy_weights(spec["costs"], problem.pairs)
+            objective_of = proxy_weights(spec["costs"], problem.pairs, spec.get("pair_costs"))
             with self.subTest(case=case, spec=spec):
                 decisions = list(itertools.product((0, 1), repeat=len(problem.pairs)))
                 valid = {d: independent_check(spec, problem.pairs, d) for d in decisions}
@@ -142,7 +158,7 @@ class ExhaustiveQuboTest(unittest.TestCase):
                 best_by_decision = {}
                 for row, e in zip(map(tuple, bits), energy):
                     best_by_decision[row] = min(best_by_decision.get(row, np.inf), e)
-                objective = {d: sum(weights[p] for p, b in zip(problem.pairs, d) if b) for d in decisions}
+                objective = {d: objective_of(d) for d in decisions}
                 feasible = [d for d in decisions if valid[d] is not None]
                 for d in decisions:
                     if valid[d] is not None:   # ①② 罰則 0、エネルギー ＝ 目的
@@ -167,7 +183,7 @@ class ExhaustiveQuboTest(unittest.TestCase):
             spec = random_spec(rng)
             spec.update(allow_unserved=True, unserved_count=None, max_unserved=None)
             problem = build(spec)
-            weights = proxy_weights(spec["costs"], problem.pairs)
+            objective_of = proxy_weights(spec["costs"], problem.pairs, spec.get("pair_costs"))
             feasible = [d for d in itertools.product((0, 1), repeat=len(problem.pairs))
                         if independent_check(spec, problem.pairs, d) is not None]
             with self.subTest(case=case):
@@ -176,8 +192,7 @@ class ExhaustiveQuboTest(unittest.TestCase):
                     u2 = sum(b for p, b in zip(problem.pairs, d2) if p[1] is None)
                     if u1 == u2:
                         continue
-                    e1 = sum(weights[p] for p, b in zip(problem.pairs, d1) if b)
-                    e2 = sum(weights[p] for p, b in zip(problem.pairs, d2) if b)
+                    e1, e2 = objective_of(d1), objective_of(d2)
                     self.assertEqual(u1 < u2, e1 < e2)
 
 
@@ -193,7 +208,7 @@ class SpareAllocationQuboTest(unittest.TestCase):
             bits, energy = all_energies(problem)
             everyone = tuple(1 for _ in problem.pairs)       # 2 台とも 2 基ずつ担当
             best = min(e for row, e in zip(map(tuple, bits), energy) if row == everyone)
-            objective = sum(proxy_weights(spec["costs"], problem.pairs).values())
+            objective = proxy_weights(spec["costs"], problem.pairs)(everyone)
             with self.subTest(spare_total=spare_total):
                 self.assertEqual(problem.decode_bits(everyone) is not None, allowed)
                 if allowed:
