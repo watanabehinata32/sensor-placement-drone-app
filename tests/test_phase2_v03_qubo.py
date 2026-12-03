@@ -90,6 +90,9 @@ def independent_check(spec, pairs, decision):
     for v, failed in spec["cuts"]:
         if frozenset(assigned.get(v, ())) == frozenset(failed):
             return None
+    for v, a, b in spec.get("conflicts", ()):          # v0.5：同じ車に載せてはいけない 2 基
+        if {a, b} <= assigned.get(v, set()):
+            return None
     return {v: frozenset(s) for v, s in assigned.items()}
 
 
@@ -112,6 +115,8 @@ def random_spec(rng):
             spec["unserved_count"] = rng.randint(0, len(sensors))
         elif pick < 0.6:
             spec["max_unserved"] = rng.randint(0, len(sensors) - 1)
+    if rng.random() < 0.4 and len(sensors) >= 2:   # v0.5：締切に間に合わない 2 基の組
+        spec["conflicts"] = {(rng.choice(vehicles), *rng.sample(sensors, 2)) for _ in range(rng.randint(1, 2))}
     if rng.random() < 0.5:   # v0.5：同じ車の 2 基に付く 2 次の代理費用
         spec["pair_costs"] = {(v, s, t): rng.choice([0, 2, 30.5])
                               for v in vehicles for s in sensors for t in sensors if s < t}
@@ -127,7 +132,7 @@ def build(spec):
         spec["eligible"], spec["costs"], allow_unserved=spec["allow_unserved"], cuts=spec["cuts"],
         capacities=spec["capacities"], unserved_count=spec["unserved_count"], max_unserved=spec["max_unserved"],
         spare_capacity=spec["spare_capacity"], spare_total=spec["spare_total"],
-        pair_costs=spec.get("pair_costs"),
+        pair_costs=spec.get("pair_costs"), conflicts=spec.get("conflicts", ()),
     )
 
 

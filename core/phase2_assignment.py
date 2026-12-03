@@ -24,6 +24,7 @@ class AssignmentModel:
     spare_total: int = 0                                  # 予備バッテリーの個数（全体）
     spare_variables: dict = field(default_factory=dict)  # 予備を積むかの変数 b[車]
     max_unserved: int | None = None                       # 未回収を「この数以下」にするとき、その数
+    conflicts: tuple = ()                                 # v0.5：同じ車に載せてはいけない 2 基 (車, s, t)
 
     def spares_needed(self, assignment):
         """担当から、予備バッテリーが要る車を求める（担当が予備なしの上限を超える車だけが予備を使う）.
@@ -72,6 +73,8 @@ class AssignmentModel:
             reasons.append('予備バッテリーが要る車が、予備の個数より多い')
         if any(assigned.get(vehicle, frozenset()) == failed_set for vehicle, failed_set in self.cuts):
             reasons.append('禁止制約（カット）に当たる担当がある')
+        if any({s, t} <= assigned.get(vehicle, set()) for vehicle, s, t in self.conflicts):
+            reasons.append('締切に間に合わない 2 基を同じ車が担当している')
         return reasons
 
     def decode(self, values):
@@ -115,6 +118,9 @@ class AssignmentModel:
         for vehicle, failed_set in self.cuts:
             if assigned.get(vehicle, frozenset()) == failed_set:
                 return None
+        for vehicle, s, t in self.conflicts:
+            if {s, t} <= assigned.get(vehicle, set()):
+                return None
         return {vehicle: frozenset(sensors) for vehicle, sensors in assigned.items()}
 
 
@@ -133,7 +139,7 @@ def _bounded_slack(generator, limit):
 
 
 def build_assignment_model(eligible, costs, *, allow_unserved, cuts=(), capacities=None, unserved_count=None,
-                           spare_capacity=None, spare_total=0, max_unserved=None, pair_costs=None):
+                           spare_capacity=None, spare_total=0, max_unserved=None, pair_costs=None, conflicts=()):
     """担当変数と、任意の未回収変数・担当上限・完全一致カットを組み立てる。
 
     unserved_count … 締切 D の段で使う。「未回収はちょうど この数」という決まりを足す
@@ -145,6 +151,8 @@ def build_assignment_model(eligible, costs, *, allow_unserved, cuts=(), capaciti
     担当 x と予備 b を同じ QUBO で同時に決める（2026-11-20 ひなたさん指示）。
     pair_costs     … v0.5：{(車, センサー s, センサー t): 費用}。s と t を同じ車が担当したときの代理費用
                      （充電 1 回分 ＋ 2 基の離陸地点の間の移動）。1 次の費用とまとめて正規化する
+    conflicts      … v0.5：{(車, s, t)}。同じ車が s と t を両方担当すると締切に間に合わないと証明できた組。
+                     罰則 H × x[s,車] × x[t,車]（違反すれば H 以上。補助変数は不要）
     """
     cuts = tuple(dict.fromkeys((vehicle, frozenset(sensors)) for vehicle, sensors in cuts))
     try:
@@ -196,6 +204,10 @@ def build_assignment_model(eligible, costs, *, allow_unserved, cuts=(), capaciti
         model += hard_weight * (total - 1) ** 2
     for vehicle, s, t, cost in pair_terms:
         model += cost / scale / span * by_vehicle[vehicle][s] * by_vehicle[vehicle][t]
+    conflicts = tuple(sorted({(v, s, t) for v, s, t in conflicts
+                              if s in by_vehicle.get(v, {}) and t in by_vehicle.get(v, {}) and s != t}, key=str))
+    for vehicle, s, t in conflicts:
+        model += hard_weight * by_vehicle[vehicle][s] * by_vehicle[vehicle][t]
 
     # 予備バッテリーの変数 b[車]：予備の個数が 1 以上で、予備なしの上限より担当できるセンサーが多い車にだけ作る
     #（担当できる数が上限以下の車は、予備を積んでも意味がないため）
@@ -264,7 +276,7 @@ def build_assignment_model(eligible, costs, *, allow_unserved, cuts=(), capaciti
         unserved_count = None   # 未回収を許さないときは、もともと全部回復が決まりになっている
     return AssignmentModel(model, variables, pairs, tuple(choices), cuts, capacities, impossible, unserved_count,
                            spare_capacity=spare_capacity, spare_total=spare_total, spare_variables=spare_variables,
-                           max_unserved=max_unserved if allow_unserved else None)
+                           max_unserved=max_unserved if allow_unserved else None, conflicts=conflicts)
 
 
 def solve_assignment(problem, client):

@@ -135,6 +135,7 @@ class HybridSearchTest(unittest.TestCase):
             result = solve_hybrid(
                 two_vehicle_instance(), lambda iteration, remaining_seconds: None, allow_unserved=False,
                 improve_initial=False,   # 段1の計画が悪い状況で、段2の二分探索を確かめる
+                use_pair_conflicts=False,  # 台本どおりの担当を返すため（v0.5 の衝突判定は 1 回目の担当を正しく除外する）
             )
 
         hybrid = result["steps"]["hybrid"]

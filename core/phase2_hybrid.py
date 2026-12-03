@@ -43,7 +43,7 @@ def solve_hybrid(
     forbidden_assignments=(), forbidden_transitions=None, max_iterations=12,
     max_states=50_000, time_limit_s=60, deadline_step_min=1.0, progress=None,
     use_dp_cache=True, improve_initial=True, use_slot_bound=True, use_pair_proxy=True,
-    deadline_strategy='bisect', classical_only=False,
+    deadline_strategy='bisect', classical_only=False, use_pair_conflicts=True,
 ):
     """段1（最大回復数）と段2（締切 D の二分探索）で計画を探し、ルートと探索の記録を返す。
 
@@ -133,6 +133,48 @@ def solve_hybrid(
                     continue
                 for vehicle in set(eligible[s_a]) & set(eligible[s_b]):
                     pair_costs[vehicle, s_a, s_b] = gap_min + travel
+
+    # v0.5：同じ車が s と t を両方回るときの、2 基目（遅い方）の回復時刻の下界 pair_bound[(車, s, t)]（s < t）。
+    #   t → s の順なら：拠点→t の離陸地点（閉包）＋ 準備 ＋ t の飛行 ＋ max(充電, t→s の離陸地点（閉包）＋ 準備) ＋ s の回復まで
+    #   （間に別の飛行が挟まっても、間隔の合計は充電以上かつ走行＋準備以上なので、この値以上）
+    #   s と t を 1 回で回る飛行があれば、その飛行の最後の回復も候補（両者の最小）
+    # 締切 D がこの下界より前なら、その 2 基を同じ車に載せる計画は D では存在しない → QUBO の衝突にしてよい
+    pair_bound = {}
+    if use_pair_conflicts:
+        import numpy as np
+        charge = inst.cfg.fleet.charge_min
+        flights_of = {}
+        for index, flight in enumerate(inst.flights):
+            for sensor, offset in zip(flight.sensors, flight.recover_off):
+                flights_of.setdefault(sensor, []).append((index, offset))
+        sensor_list = sorted(eligible)
+        for vehicle in range(len(inst.vehicles)):
+            base_point = inst.point_of_base[inst.vehicles[vehicle].base_id]
+            mine = [s_ for s_ in sensor_list if vehicle in eligible[s_]]
+            data = {}
+            for s_ in mine:
+                idx = [i for i, _ in flights_of.get(s_, ()) if not any(
+                    (x, vehicle) in forbidden_assignments for x in inst.flights[i].sensors)]
+                pts = np.array([inst.point_of_flight[i] for i in idx], dtype=int)
+                data[s_] = (idx, pts, np.array([closure[base_point, q] for q in pts]) + setup_min,
+                            np.array([inst.flights[i].flight_min for i in idx]),
+                            np.array([dict(flights_of[s_])[i] for i in idx]))
+            for i_a, s_a in enumerate(mine):
+                for s_b in mine[i_a + 1:]:
+                    best_pair = math.inf
+                    for first, second in ((s_a, s_b), (s_b, s_a)):
+                        idx_f, pts_f, launch_f, fly_f, _ = data[first]
+                        idx_s, pts_s, _, _, off_s = data[second]
+                        if not len(idx_f) or not len(idx_s):
+                            continue
+                        between = np.maximum(charge, closure[np.ix_(pts_f, pts_s)] + setup_min)
+                        value = (launch_f + fly_f)[:, None] + between + off_s[None, :]
+                        best_pair = min(best_pair, float(value.min()))
+                    for i in set(data[s_a][0]) & set(data[s_b][0]):     # 2 基を 1 回で回る飛行
+                        flight = inst.flights[i]
+                        best_pair = min(best_pair, closure[base_point, inst.point_of_flight[i]] + setup_min
+                                        + max(o for x, o in zip(flight.sensors, flight.recover_off) if x in (s_a, s_b)))
+                    pair_bound[vehicle, s_a, s_b] = best_pair
 
     def lower_bound_for(count):
         """count 基以上を回復する計画の証明済み下界（v0.5：従来の下界と、回復の順番・充電を考えた下界の大きい方）."""
@@ -321,6 +363,7 @@ def solve_hybrid(
                 usable, costs, allow_unserved=allow_unserved, cuts=active_cuts,
                 capacities=capacities, unserved_count=unserved_count, max_unserved=max_unserved,
                 spare_capacity=spare_capacity, spare_total=spare_total, pair_costs=pair_costs,
+                conflicts=[key for key, value in pair_bound.items() if value > d_value + TIME_EPSILON],
             )
             build_seconds = time.monotonic() - t_build
             totals['qubo_build_seconds'] += build_seconds
@@ -530,9 +573,12 @@ def solve_hybrid(
             # 最大フローの担当が時刻表にできなかった（締切の指定などで前提が崩れた）とき：
             # アニーリングで「N* 基を回復する担当」を探し、それも無理なら回復数を決めずに探す
             unserved = n_targets - max_recovered_by_flow
-            routes, score, stop_reason = search(None, unserved if allow_unserved else None,
-                                                '段1（N* 基を回復する担当を探す）', stop_when_found=True)
-            if routes is None:
+            if classical_only:          # 比較用の古典のみ方式ではアニーリングを使わない
+                routes, score, stop_reason = None, None, 'CLASSICAL_ONLY'
+            else:
+                routes, score, stop_reason = search(None, unserved if allow_unserved else None,
+                                                    '段1（N* 基を回復する担当を探す）', stop_when_found=True)
+            if routes is None and not classical_only:
                 routes, score, stop_reason = search(None, None, '段1（回復数を最大に）', stop_when_found=False)
             if routes is not None and score < best_score:
                 best, best_score = routes, score
