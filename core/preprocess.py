@@ -297,7 +297,10 @@ class RoadNetwork:
                 bases_reachable_from_each_other=bool(np.isfinite(sec_between[:n_bases, :n_bases]).all()),
                 seconds=round(time.time() - t_start, 3),
             ),
-            warnings=dict(unknown_closed_segments=unknown_closed, unknown_sensors=unknown_sensors),
+            # v0.3：道路網は向きなし（directed=False）で解いている。一方通行の区間があっても両方向に走れる扱いになるので、
+            # その数を警告として出す（先方データ 2026-11-04 版は 0 本。扱い方は未確認事項）
+            warnings=dict(unknown_closed_segments=unknown_closed, unknown_sensors=unknown_sensors,
+                          oneway_segments_ignored=sum(1 for s in self.segments.values() if s.get("oneway"))),
             unreachable=sorted(unreachable),
             sensors={s: dict(status=("unreachable" if s in unreachable else "reachable"),
                              nearest_launch_km=nearest_km[s], flights=n_flights_of.get(s, 0),

@@ -21,7 +21,8 @@ def load_roads(segments_path, nodes_path=None, config=None):
     nodes = {str(k): (float(v["x"]), float(v["y"])) for k, v in net.nodes.items()}
     segments = [dict(segment_id=str(s.segment_id), from_node=str(s.u), to_node=str(s.v), highway=s.road_class,
                      launch_ok=bool(s.launch_ok), name=s.name, length_m=s.length_m,
-                     travel_time_s=float(s.travel_time_s), coords=[tuple(c[:2]) for c in s.coords])
+                     travel_time_s=float(s.travel_time_s), coords=[tuple(c[:2]) for c in s.coords],
+                     oneway=bool(getattr(s, "oneway", False)))   # v0.3：前処理は一方通行を扱わないので、警告に使う
                 for s in net.segments]
     return segments, nodes
 
