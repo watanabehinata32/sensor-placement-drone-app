@@ -1,0 +1,28 @@
+{
+ "random": {
+  "n": 400,
+  "makespan_range": [
+   207.57,
+   454.57
+  ],
+  "spearman": {
+   "P0_linear": 0.161,
+   "P1_lin_load": 0.373,
+   "P2_lin_load_travel": 0.655,
+   "P3_load_only": 0.475
+  }
+ },
+ "near_best": {
+  "n": 400,
+  "makespan_range": [
+   135.47,
+   398.84
+  ],
+  "spearman": {
+   "P0_linear": 0.454,
+   "P1_lin_load": 0.713,
+   "P2_lin_load_travel": 0.89,
+   "P3_load_only": 0.4
+  }
+ }
+}

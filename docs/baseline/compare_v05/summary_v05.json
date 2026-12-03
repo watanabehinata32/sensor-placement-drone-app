@@ -1,0 +1,530 @@
+{
+ "classical_only": {
+  "n": 3,
+  "recovered": [
+   14
+  ],
+  "proven": [
+   true
+  ],
+  "makespan_recovery_min": [
+   129.93,
+   129.93,
+   129.93
+  ],
+  "stage1_makespan_min": [
+   129.93,
+   129.93,
+   129.93
+  ],
+  "lower_bound_proven_min": [
+   110.61,
+   110.61,
+   110.61
+  ],
+  "optimality_gap_min": [
+   19.32,
+   19.32,
+   19.32
+  ],
+  "total_seconds": [
+   60.19,
+   60.19,
+   60.19
+  ],
+  "anneal_calls": [
+   0,
+   0,
+   0
+  ],
+  "amplify_queue_seconds": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "qubo_variables_max": null,
+  "qubo_quadratic_max": null,
+  "qubo_auxiliary_max": null,
+  "dp_seconds": [
+   57.43,
+   57.39,
+   57.48
+  ],
+  "violations": [
+   0,
+   0,
+   0
+  ]
+ },
+ "classical_only_final": {
+  "n": 5,
+  "recovered": [
+   14
+  ],
+  "proven": [
+   true
+  ],
+  "makespan_recovery_min": [
+   129.93,
+   129.93,
+   129.93
+  ],
+  "stage1_makespan_min": [
+   129.93,
+   129.93,
+   129.93
+  ],
+  "lower_bound_proven_min": [
+   110.61,
+   110.61,
+   110.61
+  ],
+  "optimality_gap_min": [
+   19.32,
+   19.32,
+   19.32
+  ],
+  "total_seconds": [
+   60.18,
+   60.18,
+   60.19
+  ],
+  "anneal_calls": [
+   0,
+   0,
+   0
+  ],
+  "amplify_queue_seconds": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "qubo_variables_max": null,
+  "qubo_quadratic_max": null,
+  "qubo_auxiliary_max": null,
+  "dp_seconds": [
+   57.37,
+   57.29,
+   57.41
+  ],
+  "violations": [
+   0,
+   0,
+   0
+  ]
+ },
+ "v0.4": {
+  "n": 3,
+  "recovered": [
+   14
+  ],
+  "proven": [
+   true
+  ],
+  "makespan_recovery_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "stage1_makespan_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "lower_bound_proven_min": [
+   86.37,
+   86.37,
+   86.37
+  ],
+  "optimality_gap_min": [
+   49.1,
+   49.1,
+   49.1
+  ],
+  "total_seconds": [
+   73.22,
+   66.59,
+   83.02
+  ],
+  "anneal_calls": [
+   4,
+   4,
+   4
+  ],
+  "amplify_queue_seconds": [
+   58.54,
+   51.48,
+   69.71
+  ],
+  "qubo_variables_max": [
+   78,
+   78,
+   78
+  ],
+  "qubo_quadratic_max": [
+   1209,
+   1144,
+   1261
+  ],
+  "qubo_auxiliary_max": [
+   59.67,
+   54,
+   64
+  ],
+  "dp_seconds": [
+   1.94,
+   1.87,
+   2.01
+  ],
+  "violations": [
+   0,
+   0,
+   0
+  ]
+ },
+ "v0.5_bisect": {
+  "n": 3,
+  "recovered": [
+   14
+  ],
+  "proven": [
+   true
+  ],
+  "makespan_recovery_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "stage1_makespan_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "lower_bound_proven_min": [
+   110.61,
+   110.61,
+   110.61
+  ],
+  "optimality_gap_min": [
+   24.86,
+   24.86,
+   24.86
+  ],
+  "total_seconds": [
+   72.19,
+   65.84,
+   78.08
+  ],
+  "anneal_calls": [
+   4.33,
+   4,
+   5
+  ],
+  "amplify_queue_seconds": [
+   55.27,
+   49.46,
+   58.93
+  ],
+  "qubo_variables_max": [
+   86,
+   86,
+   86
+  ],
+  "qubo_quadratic_max": [
+   2461,
+   2239,
+   2613
+  ],
+  "qubo_auxiliary_max": [
+   141.33,
+   124,
+   155
+  ],
+  "dp_seconds": [
+   2.31,
+   1.86,
+   2.6
+  ],
+  "violations": [
+   0,
+   0,
+   0
+  ]
+ },
+ "v0.5_descend": {
+  "n": 3,
+  "recovered": [
+   14
+  ],
+  "proven": [
+   true
+  ],
+  "makespan_recovery_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "stage1_makespan_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "lower_bound_proven_min": [
+   110.61,
+   110.61,
+   110.61
+  ],
+  "optimality_gap_min": [
+   24.86,
+   24.86,
+   24.86
+  ],
+  "total_seconds": [
+   69.84,
+   66.61,
+   72.93
+  ],
+  "anneal_calls": [
+   4.67,
+   4,
+   5
+  ],
+  "amplify_queue_seconds": [
+   52.29,
+   51.38,
+   54.05
+  ],
+  "qubo_variables_max": [
+   94,
+   94,
+   94
+  ],
+  "qubo_quadratic_max": [
+   2819.33,
+   2524,
+   3067
+  ],
+  "qubo_auxiliary_max": [
+   150.67,
+   130,
+   169
+  ],
+  "dp_seconds": [
+   2.0,
+   1.92,
+   2.13
+  ],
+  "violations": [
+   0,
+   0,
+   0
+  ]
+ },
+ "v0.5_final": {
+  "n": 5,
+  "recovered": [
+   14
+  ],
+  "proven": [
+   true
+  ],
+  "makespan_recovery_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "stage1_makespan_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "lower_bound_proven_min": [
+   110.61,
+   110.61,
+   110.61
+  ],
+  "optimality_gap_min": [
+   24.86,
+   24.86,
+   24.86
+  ],
+  "total_seconds": [
+   72.88,
+   65.06,
+   77.2
+  ],
+  "anneal_calls": [
+   3.8,
+   3,
+   4
+  ],
+  "amplify_queue_seconds": [
+   59.23,
+   53.08,
+   62.93
+  ],
+  "qubo_variables_max": [
+   86,
+   86,
+   86
+  ],
+  "qubo_quadratic_max": [
+   1769.4,
+   1631,
+   1831
+  ],
+  "qubo_auxiliary_max": [
+   84.2,
+   73,
+   89
+  ],
+  "dp_seconds": [
+   1.87,
+   1.82,
+   1.97
+  ],
+  "violations": [
+   0,
+   0,
+   0
+  ]
+ },
+ "v0.5c_bisect": {
+  "n": 3,
+  "recovered": [
+   14
+  ],
+  "proven": [
+   true
+  ],
+  "makespan_recovery_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "stage1_makespan_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "lower_bound_proven_min": [
+   110.61,
+   110.61,
+   110.61
+  ],
+  "optimality_gap_min": [
+   24.86,
+   24.86,
+   24.86
+  ],
+  "total_seconds": [
+   70.34,
+   66.07,
+   72.82
+  ],
+  "anneal_calls": [
+   4,
+   4,
+   4
+  ],
+  "amplify_queue_seconds": [
+   54.99,
+   50.71,
+   57.6
+  ],
+  "qubo_variables_max": [
+   86,
+   86,
+   86
+  ],
+  "qubo_quadratic_max": [
+   1811.67,
+   1781,
+   1831
+  ],
+  "qubo_auxiliary_max": [
+   87.67,
+   85,
+   89
+  ],
+  "dp_seconds": [
+   1.88,
+   1.85,
+   1.91
+  ],
+  "violations": [
+   0,
+   0,
+   0
+  ]
+ },
+ "v0.5c_descend": {
+  "n": 3,
+  "recovered": [
+   14
+  ],
+  "proven": [
+   true
+  ],
+  "makespan_recovery_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "stage1_makespan_min": [
+   135.47,
+   135.47,
+   135.47
+  ],
+  "lower_bound_proven_min": [
+   110.61,
+   110.61,
+   110.61
+  ],
+  "optimality_gap_min": [
+   24.86,
+   24.86,
+   24.86
+  ],
+  "total_seconds": [
+   68.51,
+   61.01,
+   76.53
+  ],
+  "anneal_calls": [
+   4,
+   4,
+   4
+  ],
+  "amplify_queue_seconds": [
+   53.93,
+   45.34,
+   61.13
+  ],
+  "qubo_variables_max": [
+   94,
+   94,
+   94
+  ],
+  "qubo_quadratic_max": [
+   2097,
+   1881,
+   2313
+  ],
+  "qubo_auxiliary_max": [
+   93,
+   77,
+   109
+  ],
+  "dp_seconds": [
+   1.97,
+   1.9,
+   2.08
+  ],
+  "violations": [
+   0,
+   0,
+   0
+  ]
+ }
+}
