@@ -134,6 +134,7 @@ class HybridSearchTest(unittest.TestCase):
         with patch("core.phase2_hybrid.solve_assignment", side_effect=sampled_assignments) as sampled:
             result = solve_hybrid(
                 two_vehicle_instance(), lambda iteration, remaining_seconds: None, allow_unserved=False,
+                improve_initial=False,   # 段1の計画が悪い状況で、段2の二分探索を確かめる
             )
 
         hybrid = result["steps"]["hybrid"]
@@ -208,7 +209,7 @@ class HybridSearchTest(unittest.TestCase):
         with patch("core.phase2_hybrid.solve_assignment", side_effect=sampled_assignments) as sampled:
             result = solve_hybrid(
                 instance, lambda iteration, remaining_seconds: None, allow_unserved=False,
-                deadlines={"alpha": 4, "beta": 4}, max_iterations=2,
+                deadlines={"alpha": 4, "beta": 4}, max_iterations=2, improve_initial=False,
             )
 
         self.assertEqual(sampled.call_count, 2)

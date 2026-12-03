@@ -237,7 +237,7 @@ class OptimalityStatusRegressionTest(unittest.TestCase):
 
         with patch("core.phase2_hybrid.max_recovery", return_value=bad_flow), \
                 patch("core.phase2_hybrid.solve_assignment", side_effect=only_b):
-            out = solve_hybrid(inst, lambda i, r: None)
+            out = solve_hybrid(inst, lambda i, r: None, improve_initial=False)
         hybrid = out["steps"]["hybrid"]
         self.assertEqual(lexicographic(solve_exact(inst)), (2, 4.0))
         self.assertEqual(hybrid["max_recovered"], 1)
@@ -254,7 +254,7 @@ class OptimalityStatusRegressionTest(unittest.TestCase):
                         allocations_tried=1)
         with patch("core.phase2_hybrid.max_recovery", return_value=bad_flow), \
                 patch("core.phase2_hybrid.solve_assignment", return_value=[]):
-            out = solve_hybrid(inst, lambda i, r: None)
+            out = solve_hybrid(inst, lambda i, r: None, improve_initial=False)
         hybrid = out["steps"]["hybrid"]
         self.assertEqual(lexicographic(solve_exact(inst)), (2, 4.0))
         self.assertEqual(out["eval"]["makespan_recovery"], 8.0)
