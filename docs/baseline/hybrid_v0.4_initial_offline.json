@@ -1,0 +1,44 @@
+{
+ "v0.3相当（改善なし）": {
+  "stage1_makespan": 504.679,
+  "recovered": 14,
+  "proven": true,
+  "violations": 0,
+  "initial": null,
+  "lower": 86.37,
+  "dp_seconds": 1.1488,
+  "cache": [
+   0,
+   2
+  ],
+  "sec": 1.17
+ },
+ "v0.4（改善あり）": {
+  "stage1_makespan": 135.469,
+  "recovered": 14,
+  "proven": true,
+  "violations": 0,
+  "initial": {
+   "flow_makespan": 504.679,
+   "bottleneck": {
+    "evaluations": 73,
+    "moves": 8,
+    "makespan": 135.469
+   },
+   "max_flow": {
+    "evaluations": 5,
+    "moves": 1,
+    "makespan": 496.838
+   },
+   "final_makespan": 135.469,
+   "seconds": 8.2673
+  },
+  "lower": 86.37,
+  "dp_seconds": 9.4175,
+  "cache": [
+   319,
+   121
+  ],
+  "sec": 9.44
+ }
+}

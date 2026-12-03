@@ -141,7 +141,7 @@ python3 -m uvicorn server.main:app --port 8000
 - 企業データでの性能ベースライン：`python3 tools/run_hybrid_baseline.py --runs 3`（結果は `docs/baseline/` に JSON と CSV。トークンが無ければ「未実施」と記録）
 
 設計書・検証結果・ベースラインは `docs/` にあります：
-[phase2_hybrid_specification.md](docs/phase2_hybrid_specification.md)・[phase2_hybrid_v0.3_validation.md](docs/phase2_hybrid_v0.3_validation.md)・[phase2_hybrid_v0.3_baseline.md](docs/phase2_hybrid_v0.3_baseline.md)
+[phase2_hybrid_specification.md](docs/phase2_hybrid_specification.md)・[phase2_hybrid_v0.3_validation.md](docs/phase2_hybrid_v0.3_validation.md)・[phase2_hybrid_v0.3_baseline.md](docs/phase2_hybrid_v0.3_baseline.md)・[phase2_hybrid_v0.4.md](docs/phase2_hybrid_v0.4.md)（v0.4：初期解の古典改善・DP キャッシュ・Amplify の時間の記録。計測ツールは `--no-initial`・`--no-cache` で各改善を切れる）
 
 ## Render で公開する
 

@@ -130,7 +130,15 @@ def summarize(out, info, timing, wall_seconds, settings):
         dp_states=totals['dp_states'],
         dp_transitions=totals['dp_transitions'],
         cuts=totals['cuts'],
-        stage1_makespan_min=log[0].get('best_end') if log else None,      # 段1（最大フローの担当）の計画の終了時刻
+        stage1_makespan_min=log[0].get('best_end') if log else None,      # 段1の計画の終了時刻（v0.4 は古典改善の後）
+        stage1_flow_makespan_min=(totals.get('initial_improvement') or {}).get('flow_makespan',
+                                                                              log[0].get('best_end') if log else None),
+        initial_improvement_seconds=(totals.get('initial_improvement') or {}).get('seconds'),
+        dp_cache_hits=totals.get('dp_cache_hits'), dp_cache_misses=totals.get('dp_cache_misses'),
+        dp_cache_hit_rate=totals.get('dp_cache_hit_rate'), dp_cache_saved_seconds=totals.get('dp_cache_saved_seconds'),
+        amplify_execution_seconds=totals.get('amplify_execution_seconds'),
+        amplify_queue_seconds=totals.get('amplify_queue_seconds'),
+        amplify_queue_seconds_per_call=[r.get('amplify_queue_seconds') for r in log if 'anneal_seconds' in r],
         anneal_seconds_per_call=[r['anneal_seconds'] for r in log if 'anneal_seconds' in r],
         deadline_steps=len(hybrid['deadline_history']),
         deadline_history=hybrid['deadline_history'],
@@ -148,11 +156,15 @@ def main():
     parser.add_argument('--deadline-step-min', type=float, default=1.0)
     parser.add_argument('--end-mode', default='recovery', choices=['recovery', 'return'])
     parser.add_argument('--out', default=os.path.join(ROOT, 'docs', 'baseline'))
+    parser.add_argument('--label', default='v0.4')
+    parser.add_argument('--no-initial', action='store_true', help='段1の初めの計画の古典改善を切る（効果を分けて測る）')
+    parser.add_argument('--no-cache', action='store_true', help='DP キャッシュを切る')
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     settings = dict(anneal_ms=args.anneal_ms, time_limit_s=args.time_limit_s, deadline_step_min=args.deadline_step_min,
-                    end_mode=args.end_mode, max_iterations=12, max_states=50000)
+                    end_mode=args.end_mode, max_iterations=12, max_states=50000,
+                    improve_initial=not args.no_initial, use_dp_cache=not args.no_cache)
     record = dict(created=stamp, environment=environment(), settings=settings, runs=[])
 
     token = amplify_token()
@@ -170,7 +182,8 @@ def main():
                 return make_amplify_client(token, max(1, min(args.anneal_ms, int(remaining * 1000))))
 
             out = solve_hybrid(inst, client_factory, time_limit_s=args.time_limit_s,
-                               deadline_step_min=args.deadline_step_min)
+                               deadline_step_min=args.deadline_step_min,
+                               improve_initial=not args.no_initial, use_dp_cache=not args.no_cache)
             wall = time.monotonic() - started
             row = summarize(out, info, timing, wall, settings)
             row['run'] = run + 1
@@ -178,14 +191,14 @@ def main():
             print(f"run {run + 1}: 回復 {row['recovered']}/{row['targets']}・最後の回復 {row['makespan_recovery_min']} 分・"
                   f"{row['optimality']}・ギャップ {row['optimality_gap_min']} 分・{row['stop_reason']}・"
                   f"{row['total_seconds']:.1f} 秒")
-    path = os.path.join(args.out, f'hybrid_v0.3_baseline_{stamp}.json')
+    path = os.path.join(args.out, f'hybrid_{args.label}_{stamp}.json')
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(record, f, ensure_ascii=False, indent=1, default=float)
     if record['runs']:
         skip = {'violation_list', 'deadline_history', 'settings', 'unreachable_ids', 'flights_by_size', 'spares',
-                'bound_errors', 'anneal_seconds_per_call'}
+                'bound_errors', 'anneal_seconds_per_call', 'amplify_queue_seconds_per_call'}
         columns = [k for k in record['runs'][0] if k not in skip]
-        with open(os.path.join(args.out, f'hybrid_v0.3_baseline_{stamp}.csv'), 'w', newline='', encoding='utf-8') as f:
+        with open(os.path.join(args.out, f'hybrid_{args.label}_{stamp}.csv'), 'w', newline='', encoding='utf-8') as f:
             writer = csv.DictWriter(f, fieldnames=columns, extrasaction='ignore')
             writer.writeheader()
             writer.writerows(record['runs'])
