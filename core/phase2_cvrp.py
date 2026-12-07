@@ -4,7 +4,7 @@
 """
 from collections.abc import Iterable, Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import inf, isfinite
 
 import numpy as np
@@ -88,6 +88,8 @@ class CvrpProblem:
     base_vertices: tuple[int, ...]
     from_base_min: np.ndarray        # [拠点, 道路網の頂点]
     to_base_min: np.ndarray          # [拠点, 道路網の頂点]
+    sensor_xy: dict[str, tuple[float, float]] = field(default_factory=dict)
+    max_round_trip_m: float = 20_000.0
 
 
 @dataclass(frozen=True)
@@ -206,7 +208,23 @@ def build_cvrp_problem(network: CvrpRoadNetwork, closed_segments, comm_down, bas
     times = _representative_times(representatives, base_ids, graph, from_base, to_base, cfg)
     unreachable = tuple(sensor_id for sensor_id in sensor_ids if not candidates[sensor_id])
     return CvrpProblem(cfg, tuple(vehicles), candidates, representatives, unreachable, times,
-                       graph, base_vertices, from_base, to_base)
+                       graph, base_vertices, from_base, to_base,
+                       {s: tuple(network.sensors[s][:2]) for s in sensor_ids}, network.max_round_trip_m)
+
+
+def base_representative_data(problem: CvrpProblem, base_id: str):
+    """拠点へ往復できる候補から、1基ずつ最寄り点を選ぶ。行列のセンサー軸は選択順。"""
+    base_index = problem.representative_times.base_ids.index(base_id)
+    representatives = {}
+    for sensor, candidates in problem.candidates.items():
+        feasible = (p for p in candidates if base_id in p.reachable_from_bases and base_id in p.returnable_to_bases)
+        candidate = min(feasible, key=lambda p: (p.flight_distance_m, p.launch_id), default=None)
+        if candidate is not None:
+            representatives[sensor] = candidate
+    times = _representative_times(representatives, (base_id,), problem.drive_graph,
+                                  problem.from_base_min[base_index:base_index + 1],
+                                  problem.to_base_min[base_index:base_index + 1], problem.cfg)
+    return representatives, times
 
 
 def _schedule(problem, base_id, sensor_order, pools):
@@ -272,6 +290,14 @@ def evaluate_representative_route(problem: CvrpProblem, base_id: str,
     return _schedule(problem, base_id, order, pools)
 
 
+def evaluate_base_representative_route(problem: CvrpProblem, base_id: str, sensor_order: Iterable[str],
+                                       representatives: Mapping[str, LaunchCandidate]) -> FixedOrderResult:
+    """指定拠点の代表だけを使って固定順序の時刻表を再計算する。"""
+    order = tuple(sensor_order)
+    pools = {s: (representatives[s],) if s in representatives else () for s in order}
+    return _schedule(problem, base_id, order, pools)
+
+
 def verification_instance(problem: CvrpProblem, routes: Mapping[str, FixedOrderResult]):
     """車両ID別の計画を、既存 verify_plan(inst, routes, spares=...) 用に変換する。"""
     vehicle_by_id = {vehicle.vehicle_id: vehicle for vehicle in problem.vehicles}
@@ -315,6 +341,7 @@ def verification_instance(problem: CvrpProblem, routes: Mapping[str, FixedOrderR
         drive=_drive_minutes(problem.drive_graph, vertices, vertices),
         labels=list(base_ids) + [f"vertex:{v}" for v in vertices[len(base_ids):]],
         point_of_base=point_of_base, point_of_flight=point_of_flight, cfg=problem.cfg,
+        sensor_xy=problem.sensor_xy,
         n_flights_all=sum(map(len, problem.candidates.values())),
     )
     return instance, flight_routes

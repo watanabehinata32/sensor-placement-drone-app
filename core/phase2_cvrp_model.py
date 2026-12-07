@@ -1,0 +1,156 @@
+"""拠点別代表地点を使う訪問枠モデル。Amplify AE Constraint 用の制約を保持する。"""
+from dataclasses import dataclass
+from math import isfinite
+
+import numpy as np
+from amplify import ConstraintList, Model, Poly, PolyArray, VariableGenerator, einsum, equal_to, less_equal
+
+from .phase2_cvrp import CvrpProblem, LaunchCandidate, RepresentativeTimes, base_representative_data
+
+TIME_TOLERANCE = 1e-6  # 分
+
+
+@dataclass(frozen=True)
+class BaseRepresentatives:
+    candidates: dict[str, LaunchCandidate]
+    times: RepresentativeTimes
+    recovery_gap_min: np.ndarray  # [s,t] 回復から次の回復までの g
+
+
+def build_base_representatives(problem: CvrpProblem) -> dict[str, BaseRepresentatives]:
+    """同じ拠点に属する車両は同じ a・f・h・d・c・g を共有する。"""
+    result = {}
+    for base in problem.representative_times.base_ids:
+        candidates, times = base_representative_data(problem, base)
+        offset = times.recovery_offset_min
+        gaps = times.transition_min - offset[:, None] + offset[None, :]
+        result[base] = BaseRepresentatives(candidates, times, gaps)
+    return result
+
+
+@dataclass(frozen=True)
+class VisitSlots:
+    vehicle_id: str
+    base_id: str
+    data: BaseRepresentatives
+    x: PolyArray
+    end_min: Poly  # T[v]
+
+
+@dataclass(frozen=True)
+class DeadlineModel:
+    model: Model
+    vehicles: tuple[VisitSlots, ...]
+    recovery_count: int
+    deadline_min: float
+
+    def decode(self, values):
+        """SDKのビット値から車両ID別の巡回順序を復元し、制約を再確認する。"""
+        bits = {v.vehicle_id: v.x.evaluate(values, 0) for v in self.vehicles}
+        orders = self.decode_bits(bits)
+        for v in self.vehicles:
+            recovery = self.representative_recovery(v, orders[v.vehicle_id])
+            if abs(v.end_min.evaluate(values, 0) - recovery) > TIME_TOLERANCE:
+                raise ValueError("T[v] とデコードした代表地点の回復時刻が一致しません")
+        return orders
+
+    def decode_bits(self, bits_by_vehicle):
+        """1枠1基、連続枠、重複、N*、到達可能性、締切をチェックする。"""
+        if bits_by_vehicle.keys() != {v.vehicle_id for v in self.vehicles}:
+            raise ValueError("車両IDが一致しません")
+        orders = {}
+        seen = set()
+        for v in self.vehicles:
+            bits = np.asarray(bits_by_vehicle[v.vehicle_id])
+            if bits.shape != v.x.shape or not np.isin(bits, (0, 1)).all():
+                raise ValueError("飛行枠の形状またはビット値が不正です")
+            occupied = bits.sum(axis=1)
+            if (occupied > 1).any() or (occupied[1:] > occupied[:-1]).any():
+                raise ValueError("飛行枠に複数基または途中の空き枠があります")
+            order = tuple(v.data.times.sensor_ids[s] for _, s in np.argwhere(bits == 1))
+            if len(set(order)) != len(order) or seen.intersection(order):
+                raise ValueError("センサーが重複しています")
+            if self.representative_recovery(v, order) > self.deadline_min + TIME_TOLERANCE:
+                raise ValueError("代表地点では締切までに回復・帰着可能な巡回ができません")
+            orders[v.vehicle_id] = order
+            seen.update(order)
+        if len(seen) != self.recovery_count:
+            raise ValueError("指定した回復数と一致しません")
+        return orders
+
+    @staticmethod
+    def representative_recovery(vehicle, order):
+        """a+h に g を加算した最後の回復時刻。未使用車は0分。"""
+        if not order:
+            return 0.0
+        times = vehicle.data.times
+        index = {s: i for i, s in enumerate(times.sensor_ids)}
+        route = [index[s] for s in order]
+        first = route[0]
+        end = times.first_launch_min[0, first] + times.recovery_offset_min[first]
+        return float(end + sum(vehicle.data.recovery_gap_min[s, t] for s, t in zip(route, route[1:])))
+
+    def size(self):
+        """目的と全制約の多項式の出現項数。同じ結合が複数式に出ればそれぞれ数える。"""
+        expressions = [self.model.objective] + [c.conditional[0] for c in self.model.constraints]
+        linear = quadratic = 0
+        for poly in expressions:
+            for key in poly.as_dict():
+                if len(key) == 1:
+                    linear += 1
+                elif len(key) == 2:
+                    quadratic += 1
+        return dict(variables=sum(v.x.size for v in self.vehicles),
+                    linear_terms=linear, quadratic_terms=quadratic, constraints=len(self.model.constraints))
+
+
+def build_deadline_model(problem: CvrpProblem, bases: dict[str, BaseRepresentatives], capacities,
+                         recovery_count: int, deadline_min: float, *, objective="feasibility") -> DeadlineModel:
+    """予備配分と D を固定して x[v,i,s]、T[v]、Constraint モデルを作る。"""
+    if objective not in {"feasibility", "sum"}:
+        raise ValueError("objective は feasibility または sum を指定してください")
+    if not isfinite(deadline_min) or deadline_min < 0 or recovery_count < 0:
+        raise ValueError("締切または回復数が不正です")
+
+    generator = VariableGenerator()
+    constraints = ConstraintList()
+    totals = {s: Poly() for s in problem.candidates}
+    total_time = Poly()
+    vehicles = []
+    for vehicle in problem.vehicles:
+        data = bases[vehicle.base_id]
+        times = data.times
+        slots = min(capacities[vehicle.idx], recovery_count) if times.sensor_ids else 0
+        x = generator.array("Binary", shape=(slots, len(times.sensor_ids)), name=vehicle.vehicle_id)
+        end = Poly()
+        if slots:
+            occupied = x.sum(axis=1)
+            for i in range(slots):
+                constraints.append(less_equal(occupied[i], 1))
+                if i + 1 < slots:
+                    constraints.append(less_equal(occupied[i + 1] - occupied[i], 0))
+            assigned = x.sum(axis=0)
+            for j, sensor in enumerate(times.sensor_ids):
+                totals[sensor] += assigned[j]
+
+            end = ((times.first_launch_min[0] + times.recovery_offset_min) * x[0]).sum()
+            if slots > 1:
+                gaps = data.recovery_gap_min
+                finite = np.isfinite(gaps)
+                end += einsum("is,st,it->", x[:-1], np.where(finite, gaps, 0), x[1:])
+                # Binary の積はすべて非負。和を0にすれば各到達不能遷移が禁止される。
+                if not finite.all():
+                    for i in range(slots - 1):
+                        banned = einsum("s,st,t->", x[i], (~finite).astype(float), x[i + 1])
+                        constraints.append(equal_to(banned, 0))
+            constraints.append(less_equal(end, deadline_min))
+            total_time += end
+        vehicles.append(VisitSlots(vehicle.vehicle_id, vehicle.base_id, data, x, end))
+
+    for assigned in totals.values():
+        if assigned.variables:
+            constraints.append(less_equal(assigned, 1))
+    if recovery_count:
+        constraints.append(equal_to(sum(totals.values(), Poly()), recovery_count))
+    model = Model(total_time if objective == "sum" else Poly(), constraints)
+    return DeadlineModel(model, tuple(vehicles), recovery_count, deadline_min)
