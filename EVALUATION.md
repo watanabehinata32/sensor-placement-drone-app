@@ -1,11 +1,11 @@
-# Phase 2 共通評価仕様 v1.0（2026-12-08）
+# Phase 2 共通評価仕様 v1.1（2026-12-08）
  
 ## 0. AI・開発者への指示
 Phase 2 の実装、比較実験、性能報告を行う前に本書を読むこと。目的は異なる定式化を同一条件で比較すること。main の本書を正本とする。既存実装のデフォルト値と本書が異なる場合、黙ってデフォルトに従わず、評価用の設定を明示し、未対応なら未対応と報告すること。下記の「暫定統一案」はチーム確認前の提案であり、確定事項と区別する。仕様変更は版を更新し、異なる版の結果を同条件として比較しない。
  
 ## 1. 目的と範囲（合意済み）
 - 評価軸は大規模問題への対応、計算速度、解の精度の3つ。
-- 実験A（配布サンプル）は基礎性能の確認。実験B（通行止めなし）は規模拡大への対応の確認。
+- 実験A（配布サンプル）は基礎性能の確認。実験B（通行止めなし）は、車両8台・予備バッテリー1個の飛行能力を使い切る44基までの規模に各解法が対応できるかを確認する。
 - 現段階の開発目標は通信断44基まで。センサーの優先度は全基同一。45基以上や優先度付き回復は次段階とし、今回の必須評価には含めない。
 - Phase 2 の目的は辞書式に (1) 回復数最大化、(2) その最大回復数を維持したまま最後の回復時刻を最小化。総巡回時間や帰着時刻を主目的に置き換えない。
  
@@ -64,26 +64,101 @@ data/roads_company/scenario.json (sample_01) を被害条件としてそのま�
 既存の報告では14基回復・4基対応不能だが、共通条件で独立検証して確定する。最大回復数を満たすか、最後の回復時刻、計算時間、制約違反を確認する。
  
 ## 5. 実験B：規模別評価（通行止めなし）
-- 配置、道路網、車両、飛行条件は実験Aと同じ。closed_segments=[] とし、通信断センサーのみ変更する。
-- 市町村 P01〜P08 の順に各市町村から設置済みセンサーを1基ずつ選ぶラウンドロビン方式。各市町村内はID末尾の整数の昇順（文字列ソート禁止）。未設置地点や選び終わった市町村は飛ばす。
-- 生成した1つの順序の先頭N基を通信断にする。Nを増やしても既存の通信断IDを変更しない。主評価ケースは N=8,16,24,32,40,44。必要に応じて1〜44の任意の整数で追加評価。0は動作確認用。45〜80は将来課題。
-- 例：N=8 は P01_1,P02_1,P03_1,P04_2,P05_1,P06_1,P07_1,P08_1。N=44 は先頭5巡の40基に P01_6,P02_6,P03_9,P04_7 を追加する。
-- 本方式は再現性を優先した単一の規模系列。被害の地理的偏りに対する一般化性能を保証しない。
- 
-参考生成コード（実装は未追加）：
+
+- 配置、道路網、車両、飛行条件は実験Aと同じ。 `closed_segments=[]` とし、通信断センサーのみ変更する。
+- 固定配置の設置済みセンサーのうち、下記の共通判定で回復可能なものだけを使う。市町村 P01〜P08 の順に、各市町村から該当するセンサーを1基ずつ選ぶ。市町村内はID末尾の整数の昇順とし、未設置・到達不能の地点を飛ばす。選び終わった市町村は以後の巡から外す。
+- 1つの順序を生成し、先頭N基を通信断にする。Nを増やすと末尾にIDを追加する。主評価ケースは N=8,16,24,32,40,44。必要に応じて1〜44の任意の整数で追加評価する。0は動作確認用。
+- 本方式は再現性を優先した単一の規模系列。地理的に偏った被害への一般化は別途評価する。
+
+### 共通の到達可能性判定
+
+通行止めのない共通道路網で、車両がある拠点から到達し、同じ拠点へ戻れる離陸可能区間を調べる。離陸可能区間は離陸可の属性を持つ trunk、primary、secondary とする。固定データでは一方通行がなく、3拠点は同じ道路連結成分にある。
+
+センサー座標から各区間の折れ線上の最近点までの直線距離をメートル座標で求める。最短距離が4,000 m以下なら回復可能とする。4,000 mは、往復20 kmの距離上限と、片道・復路の飛行および3分滞空を15分以内に行う条件のうち、厳しい方から求める。この判定には、解法ごとの離陸候補の間引きや探索上限を使わない。区間への最近点を離陸点にすれば、共通条件での1基飛行を構成できる。
+
+設置済み80基のうち77基が回復可能。到達不能の `P02_6`、`P07_13`、`P08_13` を飛ばす。南山町の6巡目は、最寄りの離陸可能区間まで約4.785 kmの `P02_6` を飛ばし、次の設置済みで回復可能な `P02_7`（約2.691 km）を選ぶ。
+
+### 固定データでのID一覧と最大回復数
+
+各ケースの通信断IDは、表の先頭から該当行までの連結とする。例えば44基は最初の5巡の40基に `P01_6`、`P02_7`、`P03_9`、`P04_7` を追加する。
+
+| 通信断N | 前のケースから追加するID（選択順） | 最大回復数 |
+|---:|---|---:|
+| 8 | `P01_1`, `P02_1`, `P03_1`, `P04_2`, `P05_1`, `P06_1`, `P07_1`, `P08_1` | 8 |
+| 16 | `P01_2`, `P02_2`, `P03_2`, `P04_3`, `P05_2`, `P06_2`, `P07_2`, `P08_2` | 16 |
+| 24 | `P01_3`, `P02_3`, `P03_4`, `P04_4`, `P05_3`, `P06_3`, `P07_3`, `P08_3` | 24 |
+| 32 | `P01_4`, `P02_4`, `P03_6`, `P04_5`, `P05_4`, `P06_4`, `P07_4`, `P08_4` | 32 |
+| 40 | `P01_5`, `P02_5`, `P03_7`, `P04_6`, `P05_5`, `P06_5`, `P07_5`, `P08_5` | 40 |
+| 44 | `P01_6`, `P02_7`, `P03_9`, `P04_7` | 44 |
+
+選んだ全基の離陸点にどの拠点からも往復できる。44基を通常車7台に5基ずつ、予備を積む1台に9基割り当て、各車が担当の離陸点を順に巡って帰着する計画を構成できる。各飛行の準備・充電時間は待機を含めて満たせる。実験Bには回復・帰着の時刻の上限がないため、44基すべてを回復できる。この計画から取り除く基を増やせば、各接頭辞のケースでも全基を回復できる。したがって表の最大回復数は各ケースの通信断数に等しい。最後の回復時刻の最適値は別途評価する。
+
+### 参考生成コード
+
+リポジトリ直下で実行する。共通の入力読み込みを使い、折れ線に対する最近点の計算から通信断IDを生成する。
+
 ```python
 from collections import defaultdict
 from copy import deepcopy
 import json
+from math import dist
 from pathlib import Path
- 
-root = Path(".")
-placement = json.loads((root / "data/phase1_exact_placement.json").read_text(encoding="utf-8"))
-base = json.loads((root / "data/roads_company/scenario.json").read_text(encoding="utf-8"))
+
+from core.data_io import load_sensors
+from core.road_loader import load_roads
+
+data_dir = Path("data")
+road_dir = data_dir / "roads_company"
+placement = json.loads((data_dir / "phase1_exact_placement.json").read_text(encoding="utf-8"))
+base = json.loads((road_dir / "scenario.json").read_text(encoding="utf-8"))
+sensors = load_sensors(data_dir / "data_transformed.json")
+network = load_roads(
+    str(road_dir / "road_segments.geojson"),
+    str(road_dir / "road_nodes.geojson"),
+    str(road_dir / "loader_config.json"),
+)
+base_nodes = [b["node_id"] for b in base["drone_bases"] if b["vehicles"] > 0]
+launchable = set(base["vehicle"]["launchable_highways"])
+drone = base["drone"]
+speed_m_per_min = drone["cruise_speed_kmh"] * 1000 / 60
+round_trip_m = min(
+    drone["max_round_trip_km"] * 1000,
+    (drone["max_flight_time_min"] - drone["on_station_time_min"]) * speed_m_per_min,
+)
+reach_m = round_trip_m / 2  # 通信半径0 m、1飛行1基
+
+
+def point_to_segment_m(point, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    squared_length = dx**2 + dy**2
+    if squared_length == 0:
+        return dist(point, a)
+    fraction = ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / squared_length
+    fraction = min(1.0, max(0.0, fraction))
+    return dist(point, (a[0] + fraction * dx, a[1] + fraction * dy))
+
+
+def node_xy(node_id):
+    node = network.nodes[node_id]
+    return node["x"], node["y"]
+
+
+lines = []
+for segment in network.launch_segments(base_nodes, closed=()):
+    if segment.road_class in launchable:
+        points = [node_xy(segment.u), *segment.coords[1:-1], node_xy(segment.v)]
+        lines.extend(zip(points, points[1:]))
+
+placed_ids = {p["id"] for p in placement["placed"]}
+nearest_m = {
+    sensor_id: min(point_to_segment_m(sensors[sensor_id][:2], a, b) for a, b in lines)
+    for sensor_id in placed_ids
+}
+reachable = {sensor_id for sensor_id, distance in nearest_m.items() if distance <= reach_m}
 groups = defaultdict(list)
-for p in placement["placed"]:
-    prefix, number = p["id"].rsplit("_", 1)
-    groups[prefix].append((int(number), p["id"]))
+for sensor_id in reachable:
+    prefix, number = sensor_id.rsplit("_", 1)
+    groups[prefix].append((int(number), sensor_id))
 for group in groups.values():
     group.sort()
 order = [
@@ -92,22 +167,46 @@ order = [
     for prefix in sorted(groups)
     if k < len(groups[prefix])
 ]
-assert len(order) == len(set(order)) == 80
- 
+assert len(order) == len(set(order)) == len(reachable) == 77
+assert placed_ids - reachable == {"P02_6", "P07_13", "P08_13"}
+
+
 def scale_scenario(n):
     if not 0 <= n <= 44:
-        raise ValueError("v1 evaluation supports 0..44")
+        raise ValueError("v1.1 evaluation supports 0..44")
     scenario = deepcopy(base)
     scenario.update(
         scenario_id=f"scale_{n:02d}",
         title=f"規模別評価：通信断{n}基・通行止めなし",
-        description="固定配置・市町村ラウンドロビン順",
+        description="固定配置・回復可能なセンサーの市町村ラウンドロビン順（評価仕様 v1.1）",
         comm_down_sensors=order[:n],
         closed_segments=[],
     )
     return scenario
+
+
+# 固定データで上記の構成による最大回復数を検証する。
+assert not any(segment.oneway for segment in network.segments)
+assert set(base_nodes) <= network.reachable_nodes(base_nodes[:1], closed=())
+vehicles = sum(b["vehicles"] for b in base["drone_bases"])
+builtin_flights = 1 + base["dock"]["internal_charges"]
+spare_total = base["fleet"]["total_spare_batteries"]
+extra_flights = base["dock"]["charges_per_spare_battery"]
+assert (vehicles, builtin_flights, spare_total, extra_flights) == (8, 5, 1, 4)
+flight_capacity = vehicles * builtin_flights + spare_total * extra_flights
+assert scale_scenario(44)["comm_down_sensors"][40:] == ["P01_6", "P02_7", "P03_9", "P04_7"]
+previous = []
+for n in (8, 16, 24, 32, 40, 44):
+    scenario = scale_scenario(n)
+    ids = scenario["comm_down_sensors"]
+    assert len(ids) == len(set(ids)) == n and set(ids) <= reachable
+    assert ids[:len(previous)] == previous and scenario["closed_segments"] == []
+    max_recovered = min(len(ids), flight_capacity)
+    assert max_recovered == n
+    print(f"N={n}, 最大回復数={max_recovered}: {', '.join(ids)}")
+    previous = ids
 ```
- 
+
 ## 6. 比較対象と共通評価
 ルート列挙型（改良版を含む）、DP＋担当割当型、CVRP型（適用可能性を検討中）、古典厳密解法（基準）、その他の方式を同じ入力で比較する。未実装方式を実装済みと扱わない。
  
@@ -128,9 +227,17 @@ def scale_scenario(n):
 ## 7. 実装時の確認事項
 - 配置の80基とコスト6240、候補86地点を検証する。
 - sample_01 の通信断18基・閉鎖34区間、全IDの存在を検証する。
-- 規模系列の件数、重複なし、設置済みIDのみ、閉鎖なし、入れ子関係をテストする。
-- 予備1個を含む容量制約と、44基までの最大回復数を検証する。
+- 規模系列の件数、重複なし、設置済みIDのみ、閉鎖なし、市町村内の数値順、入れ子関係をテストし、§5のID一覧と照合する。
+- 共通道路網と飛行条件から全対象の回復可能性を確認する。南山町は `P02_6` を飛ばして `P02_7` を選ぶ。
+- 予備1個を含む容量制約と、各主評価ケースの最大回復数を検証する。44基ケースでは全44基の回復・帰着が可能なことを確認する。
 - 評価基盤を既存アルゴリズムから分離する（例：bench/）。共通入力、独立検証、結果出力、各アルゴリズムのアダプターを整備する。現時点では仕様書のみ。
  
 ## 8. 次段階
 44基までの対応を検証した後、重要センサーの優先度、45〜80基の通信断、複数の被害分布・通行止めへの対応を検討する。現段階でこれらを必須制約に追加しない。
+
+## 9. 変更履歴
+
+| 版 | 日付 | 変更内容 |
+|---|---|---|
+| v1.1 | 2026-12-08 | 実験Bを共通道路網と飛行条件で回復可能な設置済みセンサーに限定。従来の44基ケースでは `P02_6` が届かず最大43基だったため、`P02_7` を選ぶ系列に更新し、44基全回復の根拠と検証コードを追加した。 |
+| v1.0 | 2026-12-08 | Phase 2の共通入力・評価条件と、配布サンプルおよび通信断44基までの評価系列を定義した。 |
