@@ -1,6 +1,10 @@
 from dataclasses import replace
 from itertools import permutations, product
 from math import isclose
+import os
+from pathlib import Path
+import subprocess
+import sys
 from time import sleep
 import unittest
 from unittest.mock import patch
@@ -259,6 +263,27 @@ class FlowAndSearchTest(unittest.TestCase):
         call = result.allocations[0].calls[0]
         self.assertEqual(call["error_type"], "RuntimeError")
         self.assertNotIn("ログに", str(call))
+
+    def test_classical_seed_is_reproducible_across_process_hash_seeds(self):
+        code = """import json
+from core.phase2_cvrp import build_cvrp_problem
+from core.phase2_cvrp_deadline import solve_deadline_cvrp
+from tools.check_cvrp_v01 import load_case
+
+result = solve_deadline_cvrp(build_cvrp_problem(*load_case("16")))
+print(json.dumps([
+    [allocation.initial.refined.recovery_min,
+     {vehicle: route.sensor_order for vehicle, route in allocation.initial.refined.routes.items()}]
+    for allocation in result.allocations
+], sort_keys=True))
+"""
+        root = Path(__file__).resolve().parents[1]
+        outcomes = [
+            subprocess.check_output([sys.executable, "-B", "-c", code], cwd=root,
+                                    env={**os.environ, "PYTHONHASHSEED": seed}, text=True)
+            for seed in ("101", "202")
+        ]
+        self.assertEqual(*outcomes)
 
     def test_api_timeout_keeps_initial_plan(self):
         problem = line_problem({"s": (100, 200), "t": (5000, 200), "u": (4200, 400)}, spacing=2000)

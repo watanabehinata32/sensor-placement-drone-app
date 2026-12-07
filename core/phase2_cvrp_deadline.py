@@ -5,6 +5,8 @@ from math import dist, inf, isfinite
 from threading import Thread
 from time import perf_counter
 
+from networkx.algorithms.flow import edmonds_karp
+
 from .phase2_bounds import slot_flow_lower_bound
 from .phase2_cvrp import (
     CvrpProblem,
@@ -403,13 +405,15 @@ def solve_deadline_cvrp(problem: CvrpProblem, *, solver=None, settings=None) -> 
         capacities = {v.idx: fleet.flights_builtin + (fleet.flights_per_spare if v.idx in spares else 0)
                       for v in problem.vehicles}
         t0 = perf_counter()
-        assignment = max_flow_assignment(eligible, capacities)
+        # BFS は入力順に隣接辺をたどる。同点の担当もハッシュ順に依存させない。
+        assignment = max_flow_assignment(eligible, capacities, flow_func=edmonds_karp)
         upper = sum(map(len, assignment.values()))
         timings["max_flow"] += perf_counter() - t0
         t0 = perf_counter()
         seeds = [_initial_plan(problem, bases, assignment, spares, timings)]
         if upper:
-            balanced = bottleneck_assignment(eligible, proxy_earliest, capacities, step, upper)
+            balanced = bottleneck_assignment(eligible, proxy_earliest, capacities, step, upper,
+                                             flow_func=edmonds_karp)
             if balanced is not None and balanced != assignment:
                 seeds.append(_initial_plan(problem, bases, balanced, spares, timings))
         timings["initial"] += perf_counter() - t0

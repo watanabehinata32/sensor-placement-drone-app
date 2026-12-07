@@ -16,11 +16,12 @@ import time
 import networkx as nx
 
 
-def bottleneck_assignment(eligible, earliest, slots, step, count):
+def bottleneck_assignment(eligible, earliest, slots, step, count, *, flow_func=None):
     """目安時刻の最大を最小にしながら count 基を割り当てる。できなければ None.
 
     eligible: {センサー: [車]}、earliest: {(センサー, 車): 最短回復時刻}、slots: {車: 担当できる数}、
     step: {車: 2 基目以降 1 基ごとに足す目安の間隔（分）}
+    flow_func: 必要に応じて指定する NetworkX のフローソルバー
     """
     options = [(earliest[s, v] + k * step[v], s, v, k)
                for s, vehicles in eligible.items() for v in vehicles for k in range(slots.get(v, 0))]
@@ -35,7 +36,7 @@ def bottleneck_assignment(eligible, earliest, slots, step, count):
                 graph.add_edge(('slot', v, k), 'sink', capacity=1)
         if 'src' not in graph or 'sink' not in graph:
             return 0, {}
-        value, flow = nx.maximum_flow(graph, 'src', 'sink')
+        value, flow = nx.maximum_flow(graph, 'src', 'sink', flow_func=flow_func)
         result = {}
         for s in eligible:
             for node, amount in flow.get(('s', s), {}).items():

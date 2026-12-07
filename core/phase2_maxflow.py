@@ -27,11 +27,12 @@ import itertools
 import networkx as nx
 
 
-def max_flow_assignment(eligible, capacity):
+def max_flow_assignment(eligible, capacity, *, flow_func=None):
     """1 回の最大フローで、担当の割り振りを求める.
 
     eligible: {センサー: [担当できる車の番号, ...]}
     capacity: {車の番号: 担当できる最大の数}
+    flow_func: 必要に応じて指定する NetworkX のフローソルバー
     戻り値: {車の番号: センサーの集合}（担当なしの車は入らない）
     """
     graph = nx.DiGraph()
@@ -44,7 +45,7 @@ def max_flow_assignment(eligible, capacity):
         graph.add_edge(('車', vehicle), '終点', capacity=limit)
     if '出発点' not in graph or '終点' not in graph:
         return {}
-    _, flow = nx.maximum_flow(graph, '出発点', '終点')
+    _, flow = nx.maximum_flow(graph, '出発点', '終点', flow_func=flow_func)
     assignment = {}
     for sensor in eligible:
         for (_, vehicle), amount in flow.get(('センサー', sensor), {}).items():
