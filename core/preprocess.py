@@ -66,8 +66,8 @@ def minutes_or_none(v):
 # 道路網
 # ============================================================
 class RoadNetwork:
-    def __init__(self, segments, nodes, sensors, cfg=None):
-        """道路網のグラフと、離陸候補点を作る（通行止めに関係なく 1 回だけ）."""
+    def __init__(self, segments, nodes, sensors, cfg=None, *, launch_merge_m=1.0, launchable_highways=None):
+        """道路網と離陸候補点を作る。launch_merge_m=0 なら同じ位置の点だけを統合する。"""
         t_start = time.time()
         self.cfg = cfg or Config()
         self.sensors = sensors
@@ -81,7 +81,8 @@ class RoadNetwork:
         vertex_xy = [nodes[n] for n in self.node_ids]             # 頂点の座標（離陸候補点を足していく）
         self.segments = {s["segment_id"]: s for s in segments}
         sensor_ids = list(sensors)
-        sensor_xy = np.array([sensors[s][:2] for s in sensor_ids])
+        sensor_xy = np.array([sensors[s][:2] for s in sensor_ids]).reshape(-1, 2)
+        projection_endpoint_tol = EPS if launch_merge_m else 0.0
         sensor_tree = cKDTree(sensor_xy)                          # 近いセンサーをすばやく探すための木
 
         launch_points = []          # 離陸候補点: dict(x, y, segment_id, vertex, kind)
@@ -99,7 +100,10 @@ class RoadNetwork:
             sid = s["segment_id"]
             u, v = self.vidx[s["from_node"]], self.vidx[s["to_node"]]
             seconds = s["travel_time_s"] / speed_factor
-            can_stop = s.get("launch_ok", True) and s["highway"] not in no_launch
+            can_stop = (
+                s.get("launch_ok", True) and s["highway"] not in no_launch
+                and (launchable_highways is None or s["highway"] in launchable_highways)
+            )
             if not can_stop:
                 add_edge(u, v, seconds, sid)        # 停車できない道は、そのまま 1 本の辺にする
                 continue
@@ -118,14 +122,14 @@ class RoadNetwork:
                 middle = points[len(points) // 2]
                 for j in sensor_tree.query_ball_point(middle, reach + length):
                     pos, dist = closest_on_polyline(points, dist_along, sensor_xy[j])
-                    if dist <= reach + EPS and EPS < pos < length - EPS:
+                    if dist <= reach + EPS and projection_endpoint_tol < pos < length - projection_endpoint_tol:
                         cut_positions.append(pos)
                         kinds.append("proj:" + sensor_ids[j])
             # 区間を離陸候補点で切って、短い辺の列にする（走行時間は長さに比例して分ける）
             prev_vertex, prev_pos = u, 0.0
             for k in np.argsort(cut_positions):
                 pos = cut_positions[k]
-                if pos - prev_pos < 1.0:            # 1 m 以内の重複はまとめる
+                if pos == prev_pos or pos - prev_pos < launch_merge_m:
                     continue
                 x, y = point_on_polyline(points, dist_along, pos)
                 new_vertex = len(vertex_xy)
@@ -148,7 +152,7 @@ class RoadNetwork:
         self.eu, self.ev = np.array(edge_from), np.array(edge_to)
         self.ew = np.array(edge_seconds, float)
         self.eseg = np.array(edge_segment)
-        self.lp_xy = np.array([(p["x"], p["y"]) for p in launch_points])
+        self.lp_xy = np.array([(p["x"], p["y"]) for p in launch_points]).reshape(-1, 2)
         self.lp_tree = cKDTree(self.lp_xy)
         # 各センサーから片道で届く離陸候補点と、その距離: {センサー: {離陸候補点の番号: 距離 m}}
         self.sensor_lp = {}
