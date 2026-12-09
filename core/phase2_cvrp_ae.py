@@ -96,6 +96,19 @@ class AmplifyDeadlineSolver:
         )
 
 
+def _error_category(exc):
+    message = str(exc).casefold()
+    for category, indicators in (
+        ("AUTHENTICATION", ("http 401", "http 403", "unauthorized", "invalid token", "authentication")),
+        ("RATE_OR_QUOTA", ("http 429", "rate limit", "too many requests", "quota")),
+        ("CONNECTION", ("timeout", "timed out", "connection", "ssl", "network", "http 503", "http 504")),
+        ("MODEL", ("constraint", "problem size", "variable limit", "unsupported degree")),
+    ):
+        if any(indicator in message for indicator in indicators):
+            return category
+    return "UNCLASSIFIED"
+
+
 def _solve_in_worker(connection, solver, problem, bases):
     # AmplifyのネイティブModelはプロセス間でシリアライズできない。
     from .phase2_cvrp_model import build_deadline_model, build_direct_model
@@ -106,6 +119,7 @@ def _solve_in_worker(connection, solver, problem, bases):
                 capacities, count, deadline, objective, solver_ms, end_at, direct_bounds = connection.recv()
             except EOFError:
                 return
+            model_seconds = actual_ms = None
             try:
                 start = perf_counter()
                 if direct_bounds is None:
@@ -117,14 +131,14 @@ def _solve_in_worker(connection, solver, problem, bases):
                 model_seconds = perf_counter() - start
                 remaining_ms = int((end_at - perf_counter()) * 1000)
                 if remaining_ms < 1:
-                    connection.send((None, None, model_seconds, 0))
+                    connection.send((None, None, model_seconds, 0, None))
                     continue
-                solver_ms = min(solver_ms, remaining_ms)
-                result = solver(model, solver_ms)
+                actual_ms = min(solver_ms, remaining_ms)
+                result = solver(model, actual_ms)
             except Exception as exc:
-                connection.send((None, type(exc).__name__, None, None))
+                connection.send((None, type(exc).__name__, model_seconds, actual_ms, _error_category(exc)))
             else:
-                connection.send((result, None, model_seconds, solver_ms))
+                connection.send((result, None, model_seconds, actual_ms, None))
 
 
 class IsolatedAmplifySession:

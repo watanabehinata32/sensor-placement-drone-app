@@ -88,7 +88,7 @@ class DirectSearchTest(unittest.TestCase):
         def backend(model, _):
             capacities.append(tuple(v.x.shape[0] for v in model.vehicles))
             if len(capacities) == 5:
-                raise RuntimeError("finish the scripted test")
+                raise TimeoutError("finish the scripted test")
             return AnnealingResult()
 
         result = solve_direct_cvrp(problem, solver=backend, settings=SearchSettings(search_seconds=5))
@@ -98,8 +98,24 @@ class DirectSearchTest(unittest.TestCase):
                     for a in ordered]
         self.assertEqual(capacities, expected + expected[:2])
         self.assertEqual(result.best, result.initial_best)
-        self.assertEqual(result.stop_reason, "BACKEND_ERROR")
+        self.assertEqual(result.stop_reason, "WALL_TIME_LIMIT")
         self.assertEqual(sum(c["round"] == 1 for a in result.allocations for c in a.calls), 3)
+
+    def test_backend_failure_on_one_allocation_still_attempts_the_rest(self):
+        problem = clustered_problem((6, 2), (2, 2))
+        calls = []
+
+        def backend(model, _):
+            calls.append(model)
+            if len(calls) == 2:
+                return AnnealingResult()
+            raise RuntimeError("backend error")
+
+        result = solve_direct_cvrp(problem, solver=backend, settings=SearchSettings(search_seconds=5))
+        self.assertEqual(len(calls), 6)
+        self.assertEqual(result.stop_reason, "BACKEND_ERROR")
+        self.assertEqual(result.best, result.initial_best)
+        self.assertTrue(all([log["round"] for log in a.calls] == [1, 2] for a in result.allocations))
 
     def test_refined_incumbent_is_verified_and_reported_separately_from_time_bound(self):
         sensors = {"0": (2600, 200), "1": (2000, 700), "2": (2000, 1900), "3": (5200, 2200)}
@@ -109,7 +125,7 @@ class DirectSearchTest(unittest.TestCase):
         def backend(model, _):
             calls.append(model)
             if len(calls) > 1:
-                raise RuntimeError("finish the scripted test")
+                raise TimeoutError("finish the scripted test")
             left, right = model.vehicles
             orders = {left.vehicle_id: ("1", "3"), right.vehicle_id: ("2", "0")}
             return AnnealingResult((orders,), 1, solver_times_min=(63,))

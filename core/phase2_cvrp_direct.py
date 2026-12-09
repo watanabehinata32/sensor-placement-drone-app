@@ -45,6 +45,7 @@ def _direct_search(problem, bases, allocations, count, lower, initial, settings,
     round_number = 0
     while active:
         round_number += 1
+        answered = False
         for allocation in sorted(active, key=priority):
             if best.refined.recovered == count and best.refined.recovery_min <= lower + TIME_TOLERANCE:
                 stop = "PROVEN_BOUND_MET"
@@ -66,8 +67,12 @@ def _direct_search(problem, bases, allocations, count, lower, initial, settings,
             answer = _call_backend(solver, session, model, allocation, settings, timings, log, end_at,
                                    direct_bounds=(lower, upper, delta))
             if answer is None:
-                stop = log["status"]
-                break
+                if log["status"] == "WALL_TIME_LIMIT":
+                    stop = "WALL_TIME_LIMIT"
+                    break
+                # 1配分でSDKエラーが起きても、残りの配分は同じ予算内で試す。
+                continue
+            answered = True
             stages, rep_upper, expired = _evaluate_answer(
                 problem, bases, model, allocation, answer, timings, cache, seen, log, end_at
             )
@@ -84,6 +89,10 @@ def _direct_search(problem, bases, allocations, count, lower, initial, settings,
                 stop = "WALL_TIME_LIMIT"
                 break
         else:
+            # 応答を1件も受け取れないラウンドの後は、同じ障害での反復を避ける。
+            if not answered:
+                stop = "BACKEND_ERROR"
+                break
             continue
         break
     source = "CLASSICAL_INITIAL" if best is initial else "AMPLIFY_REFINED"

@@ -336,13 +336,13 @@ def _call_backend(solver, session, model, allocation, settings, timings, log, en
         log["solver_limit_ms"] = ms
         if session is None:
             return _bounded_call(solver, model, ms, remaining)
-        answer, error_type, worker_model, actual_ms = session.solve(
+        answer, error_type, worker_model, actual_ms, error_category = session.solve(
             allocation.capacities, model.recovery_count, model.deadline_min, settings.objective,
             ms, end_at, direct_bounds=direct_bounds,
         )
         log.update(worker_model_seconds=worker_model, solver_limit_ms=actual_ms)
         if error_type is not None:
-            log.update(status="BACKEND_ERROR", error_type=error_type)
+            log.update(status="BACKEND_ERROR", error_type=error_type, error_category=error_category)
             return None
         if answer is None:
             raise TimeoutError
