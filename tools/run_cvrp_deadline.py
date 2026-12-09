@@ -1,4 +1,4 @@
-"""EVALUATION.md v1.1の締切型CVRPを測り、JSONで記録する。"""
+"""EVALUATION.md v1.1のハイブリッドCVRPを測り、JSONで記録する。"""
 import argparse
 from dataclasses import asdict
 from hashlib import sha256
@@ -16,7 +16,9 @@ from check_cvrp_v01 import INPUTS, ROOT, SAMPLE_UNREACHABLE, load_case
 from core.phase2_cvrp import build_cvrp_problem
 from core.phase2_cvrp_ae import AmplifyDeadlineSolver, check_constraint_account, check_constraint_sdk
 from core.phase2_cvrp_deadline import SearchSettings, _bounded_call, solve_deadline_cvrp
-from core.phase2_cvrp_model import build_base_representatives, build_deadline_model
+from core.phase2_cvrp_direct import solve_direct_cvrp
+from core.phase2_cvrp_local import solve_local_cvrp
+from core.phase2_cvrp_model import build_base_representatives, build_deadline_model, build_direct_model
 from server.settings import amplify_token
 
 CASES = ("sample", "8", "16", "24", "32", "40", "44")
@@ -44,7 +46,7 @@ def _stage_summary(stages, problem):
     if stages is None:
         return None
     return dict(representative=_plan_summary(stages.representative, problem),
-                refined=_plan_summary(stages.refined, problem))
+                refined=_plan_summary(stages.refined, problem), solver_time_min=stages.solver_time_min)
 
 
 def _available_total(calls, key):
@@ -52,14 +54,19 @@ def _available_total(calls, key):
     return sum(values) if values else None
 
 
-def _trial(case, trial, settings, solver):
+def _trial(case, trial, settings, solver, *, direct_delta=None, local_seed=None):
     started = perf_counter()
     problem = build_cvrp_problem(*load_case(case))
     pre_seconds = perf_counter() - started
     expected_unreachable = SAMPLE_UNREACHABLE if case == "sample" else set()
     if set(problem.unreachable_sensor_ids) != expected_unreachable:
         raise RuntimeError(f"{case}: 評価仕様と到達可能性が一致しません")
-    outcome = solve_deadline_cvrp(problem, settings=settings, solver=solver)
+    if local_seed is not None:
+        outcome = solve_local_cvrp(problem, settings=settings, seed=local_seed)
+    elif direct_delta is not None:
+        outcome = solve_direct_cvrp(problem, settings=settings, solver=solver, delta=direct_delta)
+    else:
+        outcome = solve_deadline_cvrp(problem, settings=settings, solver=solver)
     wall = perf_counter() - started
 
     # オフラインでも同じ定式化の規模を計測する。求解壁時計とは別に記録する。
@@ -67,13 +74,17 @@ def _trial(case, trial, settings, solver):
     bases = build_base_representatives(problem)
     counts = {b: len(data.candidates) for b, data in bases.items()}
     profiles = []
-    if outcome.recovery_upper_bound:
+    if outcome.recovery_upper_bound and local_seed is None:
         for a in outcome.allocations:
             if a.flow_upper != outcome.recovery_upper_bound or a.representative_upper_min is None:
                 continue
             t0 = perf_counter()
-            model = build_deadline_model(problem, bases, a.capacities, a.flow_upper,
-                                         a.representative_upper_min, objective=settings.objective)
+            if direct_delta is None:
+                model = build_deadline_model(problem, bases, a.capacities, a.flow_upper,
+                                             a.representative_upper_min, objective=settings.objective)
+            else:
+                model = build_direct_model(problem, bases, a.capacities, a.flow_upper, outcome.proven_lower_min,
+                                           a.representative_upper_min, delta=direct_delta)
             size = model.size()
             profiles.append(dict(spares=sorted(a.spares), seconds=perf_counter() - t0, **size))
     profile_seconds = perf_counter() - started_profile
@@ -93,7 +104,7 @@ def _trial(case, trial, settings, solver):
     peak_rss = dict(parent=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * rss_unit,
                     children=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * rss_unit)
     return dict(
-        case=case, trial=trial,
+        case=case, trial=trial, local_seed=local_seed,
         comm_down=len(problem.candidates), reachable=len(problem.representatives),
         candidate_pairs=sum(len(pool) for pool in problem.candidates.values()),
         representatives_by_base=counts, offline_model_profiles=profiles, profile_seconds=profile_seconds,
@@ -114,7 +125,8 @@ def _trial(case, trial, settings, solver):
             flow_upper=a.flow_upper, initial=_stage_summary(a.initial, problem),
             initial_representative_ub=_plan_summary(a.initial_representative_upper, problem),
             representative_ub_min=a.representative_upper_min, search_floor_min=a.representative_search_floor_min,
-            stop_reason=a.stop_reason, calls=a.calls,
+            stop_reason=a.stop_reason, calls=a.calls, best_searched=_stage_summary(a.best_searched, problem),
+            local_stats=a.local_stats,
         ) for a in outcome.allocations],
         solve_calls=len(calls), verified_calls=sum(c["status"] == "FOUND" for c in calls),
         feasible_call_rate=(sum(c["status"] == "FOUND" for c in calls) / len(calls) if calls else None),
@@ -130,9 +142,11 @@ def _trial(case, trial, settings, solver):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", choices=("all", *CASES), default="all")
-    parser.add_argument("--backend", choices=("classical", "amplify"), default="classical")
-    parser.add_argument("--objective", choices=("feasibility", "sum"), default="feasibility")
+    parser.add_argument("--backend", choices=("classical", "local", "amplify"), default="classical")
+    parser.add_argument("--objective", choices=("feasibility", "sum", "direct"), default="feasibility")
+    parser.add_argument("--delta-min", type=float, default=1.0)
     parser.add_argument("--trials", type=int)
+    parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--max-deadlines", type=int, default=16)
     parser.add_argument("--retries", type=int, default=1)
     parser.add_argument("--search-seconds", type=float, default=60)
@@ -140,9 +154,11 @@ def main():
     parser.add_argument("--resolution-min", type=float, default=1.0)
     parser.add_argument("--out")
     args = parser.parse_args()
-    settings = SearchSettings(args.objective, args.max_deadlines, args.retries, args.search_seconds,
+    direct_delta = args.delta_min if args.objective == "direct" else None
+    deadline_objective = "feasibility" if direct_delta is not None else args.objective
+    settings = SearchSettings(deadline_objective, args.max_deadlines, args.retries, args.search_seconds,
                               args.solver_ms, args.resolution_min)
-    trials = args.trials if args.trials is not None else (5 if args.backend == "amplify" else 1)
+    trials = args.trials if args.trials is not None else (5 if args.backend in ("amplify", "local") else 1)
     if trials < 1:
         parser.error("--trials は1以上を指定してください")
 
@@ -163,16 +179,19 @@ def main():
         if solver is None:
             print(f"Amplify AE未実施 ({account})。古典初期解とモデル規模を記録します。", file=sys.stderr)
     cases = CASES if args.case == "all" else (args.case,)
+    effective_backend = "amplify" if solver else ("local" if args.backend == "local" else "classical")
     result = dict(
         evaluation_version="v1.1", backend_requested=args.backend,
-        backend_effective="amplify" if solver else "classical", account_check=account,
+        backend_effective=effective_backend, account_check=account,
         sdk=amplify.__version__, sdk_constraint_check=check_constraint_sdk(),
         commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-        environment=platform.platform(), python=platform.python_version(), seed=None,
-        settings=asdict(settings), input_sha256={name: sha256((ROOT / name).read_bytes()).hexdigest()
+        environment=platform.platform(), python=platform.python_version(),
+        seed=args.seed if args.backend == "local" else None,
+        settings={**asdict(settings), "objective": args.objective, "delta_min": direct_delta}, input_sha256={name: sha256((ROOT / name).read_bytes()).hexdigest()
                                               for name in INPUTS},
-        trials=[_trial(case, trial + 1, settings, solver)
-                for case in cases for trial in range(trials if solver else 1)],
+        trials=[_trial(case, trial + 1, settings, solver, direct_delta=direct_delta,
+                       local_seed=args.seed + trial if args.backend == "local" else None)
+                for case in cases for trial in range(trials if effective_backend != "classical" else 1)],
     )
     payload = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)
     if args.out:

@@ -17,6 +17,7 @@ class AnnealingResult:
     queue_seconds: float | None = None
     response_seconds: float | None = None
     engine_version: str | None = None
+    solver_times_min: tuple[float, ...] = ()
 
 
 def _constraint_client(token, time_limit_ms):
@@ -72,44 +73,47 @@ class AmplifyDeadlineSolver:
     def __call__(self, problem, time_limit_ms) -> AnnealingResult:
         client = _constraint_client(self._token, time_limit_ms)
         result = solve(problem.model, client, filter_solution=False)
-        plans = []
-        seen = set()
+        plans = {}
         returned = rejected = 0
         for solution in result:
             returned += 1
             try:
-                orders = problem.decode(solution.values)
+                orders, time_min = problem.decode_with_time(solution.values)
             except ValueError:
                 rejected += 1
                 continue
             key = tuple(orders.items())
-            if key not in seen:
-                seen.add(key)
-                plans.append(orders)
+            if key not in plans or (time_min is not None and time_min < plans[key][1]):
+                plans[key] = orders, time_min
         response = getattr(result, "client_result", None)
         return AnnealingResult(
-            tuple(plans), returned, rejected,
+            tuple(orders for orders, _ in plans.values()), returned, rejected,
             _seconds(getattr(response, "execution_time_ms", None)),
             _seconds(getattr(response, "queue_time_ms", None)),
             _seconds(getattr(result, "response_time", None)),
             getattr(response, "version", None),
+            tuple(t for _, t in plans.values() if t is not None),
         )
 
 
 def _solve_in_worker(connection, solver, problem, bases):
     # AmplifyのネイティブModelはプロセス間でシリアライズできない。
-    from .phase2_cvrp_model import build_deadline_model
+    from .phase2_cvrp_model import build_deadline_model, build_direct_model
 
     with connection:
         while True:
             try:
-                capacities, count, deadline, objective, solver_ms, end_at = connection.recv()
+                capacities, count, deadline, objective, solver_ms, end_at, direct_bounds = connection.recv()
             except EOFError:
                 return
             try:
                 start = perf_counter()
-                model = build_deadline_model(problem, bases, capacities, count, deadline,
-                                             objective=objective)
+                if direct_bounds is None:
+                    model = build_deadline_model(problem, bases, capacities, count, deadline,
+                                                 objective=objective)
+                else:
+                    lower, upper, delta = direct_bounds
+                    model = build_direct_model(problem, bases, capacities, count, lower, upper, delta=delta)
                 model_seconds = perf_counter() - start
                 remaining_ms = int((end_at - perf_counter()) * 1000)
                 if remaining_ms < 1:
@@ -146,13 +150,13 @@ class IsolatedAmplifySession:
         self._connection = parent
         self._process = process
 
-    def solve(self, capacities, count, deadline, objective, solver_ms, end_at):
+    def solve(self, capacities, count, deadline, objective, solver_ms, end_at, *, direct_bounds=None):
         if self._connection is None:
             self._start()
         remaining = end_at - perf_counter()
         if remaining < 0.001:
             raise TimeoutError
-        self._connection.send((capacities, count, deadline, objective, solver_ms, end_at))
+        self._connection.send((capacities, count, deadline, objective, solver_ms, end_at, direct_bounds))
         self.request_in_flight = True
         if not self._connection.poll(max(0, end_at - perf_counter())):
             raise TimeoutError

@@ -1,6 +1,7 @@
 """拠点別代表地点を使う訪問枠モデル。Amplify AE Constraint 用の制約を保持する。"""
 from dataclasses import dataclass
-from math import isfinite
+from fractions import Fraction
+from math import ceil, isfinite
 
 import numpy as np
 from amplify import ConstraintList, Model, Poly, PolyArray, VariableGenerator, einsum, equal_to, less_equal
@@ -38,24 +39,78 @@ class VisitSlots:
 
 
 @dataclass(frozen=True)
+class RecoveryTimeGrid:
+    """全車両で共有する最大回復時刻の量子化範囲。"""
+
+    delta: float
+    lower_tick: int
+    upper_tick: int
+
+    @classmethod
+    def from_bounds(cls, lower_min, upper_min, delta):
+        if (not all(map(isfinite, (lower_min, upper_min, delta))) or delta <= 0
+                or min(lower_min, upper_min) < 0 or lower_min > upper_min + TIME_TOLERANCE):
+            raise ValueError("最大回復時刻の上下界または量子化幅が不正です")
+        # 小数の分刻みで、例として 2.1 / 0.3 が丸めで 7 を超えることを防ぐ。
+        step = Fraction(str(delta))
+        lower = ceil(Fraction(str(lower_min)) / step)
+        upper = ceil(Fraction(str(max(lower_min, upper_min))) / step)
+        return cls(delta, lower, upper)
+
+    @property
+    def max_offset(self):
+        return self.upper_tick - self.lower_tick
+
+    @property
+    def bit_count(self):
+        return self.max_offset.bit_length()
+
+    def minutes(self, ticks):
+        return float(Fraction(str(self.delta)) * ticks)
+
+    def decode(self, time_bits):
+        if time_bits is None and self.bit_count == 0:
+            return self.minutes(self.lower_tick)
+        bits = np.asarray(time_bits)
+        if bits.shape != (self.bit_count,) or not np.isin(bits, (0, 1)).all():
+            raise ValueError("最大回復時刻のビット値が不正です")
+        offset = sum(int(bit) << i for i, bit in enumerate(bits))
+        if offset > self.max_offset:
+            raise ValueError("最大回復時刻のビット値が表現範囲を超えています")
+        return self.minutes(self.lower_tick + offset)
+
+
+@dataclass(frozen=True)
 class DeadlineModel:
     model: Model
     vehicles: tuple[VisitSlots, ...]
     recovery_count: int
     deadline_min: float
+    time_grid: RecoveryTimeGrid | None = None
+    time_bits: PolyArray | None = None
 
     def decode(self, values):
+        """SDKのビット値から車両ID別の巡回順序を復元する。"""
+        return self.decode_with_time(values)[0]
+
+    def decode_with_time(self, values):
         """SDKのビット値から車両ID別の巡回順序を復元し、制約を再確認する。"""
         bits = {v.vehicle_id: v.x.evaluate(values, 0) for v in self.vehicles}
-        orders = self.decode_bits(bits)
+        time_bits = self.time_bits.evaluate(values, 0) if self.time_bits is not None else None
+        limit = self.time_grid.decode(time_bits) if self.time_grid is not None else self.deadline_min
+        orders = self._decode_visit_bits(bits, limit)
         for v in self.vehicles:
             recovery = self.representative_recovery(v, orders[v.vehicle_id])
             if abs(v.end_min.evaluate(values, 0) - recovery) > TIME_TOLERANCE:
                 raise ValueError("T[v] とデコードした代表地点の回復時刻が一致しません")
-        return orders
+        return orders, limit if self.time_grid is not None else None
 
-    def decode_bits(self, bits_by_vehicle):
-        """1枠1基、連続枠、重複、N*、到達可能性、締切をチェックする。"""
+    def decode_bits(self, bits_by_vehicle, *, time_bits=None):
+        """1枠1基、連続枠、重複、N*、到達可能性、回復時刻上限をチェックする。"""
+        limit = self.time_grid.decode(time_bits) if self.time_grid is not None else self.deadline_min
+        return self._decode_visit_bits(bits_by_vehicle, limit)
+
+    def _decode_visit_bits(self, bits_by_vehicle, limit):
         if bits_by_vehicle.keys() != {v.vehicle_id for v in self.vehicles}:
             raise ValueError("車両IDが一致しません")
         orders = {}
@@ -70,7 +125,8 @@ class DeadlineModel:
             order = tuple(v.data.times.sensor_ids[s] for _, s in np.argwhere(bits == 1))
             if len(set(order)) != len(order) or seen.intersection(order):
                 raise ValueError("センサーが重複しています")
-            if self.representative_recovery(v, order) > self.deadline_min + TIME_TOLERANCE:
+            recovery = self.representative_recovery(v, order)
+            if not isfinite(recovery) or recovery > limit + TIME_TOLERANCE:
                 raise ValueError("代表地点では締切までに回復・帰着可能な巡回ができません")
             orders[v.vehicle_id] = order
             seen.update(order)
@@ -100,7 +156,7 @@ class DeadlineModel:
                     linear += 1
                 elif len(key) == 2:
                     quadratic += 1
-        return dict(variables=sum(v.x.size for v in self.vehicles),
+        return dict(variables=sum(v.x.size for v in self.vehicles) + (self.time_grid.bit_count if self.time_grid else 0),
                     linear_terms=linear, quadratic_terms=quadratic, constraints=len(self.model.constraints))
 
 
@@ -114,6 +170,34 @@ def build_deadline_model(problem: CvrpProblem, bases: dict[str, BaseRepresentati
 
     generator = VariableGenerator()
     constraints = ConstraintList()
+    vehicles, total_time = _build_visit_slots(problem, bases, capacities, recovery_count,
+                                               deadline_min, generator, constraints)
+    model = Model(total_time if objective == "sum" else Poly(), constraints)
+    return DeadlineModel(model, vehicles, recovery_count, deadline_min)
+
+
+def build_direct_model(problem: CvrpProblem, bases: dict[str, BaseRepresentatives], capacities,
+                       recovery_count: int, lower_min: float, upper_min: float, *, delta=1.0) -> DeadlineModel:
+    """代表地点での最大回復時刻 T を最小化する Constraint モデルを作る。"""
+    if recovery_count < 0:
+        raise ValueError("回復数が不正です")
+    grid = RecoveryTimeGrid.from_bounds(lower_min, upper_min, delta)
+    generator = VariableGenerator()
+    constraints = ConstraintList()
+    time_bits = None
+    objective = Poly(grid.minutes(grid.lower_tick))
+    if grid.bit_count:
+        time_bits = generator.array("Binary", shape=(grid.bit_count,), name="recovery_time")
+        offset = sum(((1 << i) * bit for i, bit in enumerate(time_bits)), Poly())
+        objective += grid.delta * offset
+        constraints.append(less_equal(offset, grid.max_offset))
+    vehicles, _ = _build_visit_slots(problem, bases, capacities, recovery_count,
+                                     objective, generator, constraints)
+    return DeadlineModel(Model(objective, constraints), vehicles, recovery_count,
+                         grid.minutes(grid.upper_tick), grid, time_bits)
+
+
+def _build_visit_slots(problem, bases, capacities, recovery_count, time_limit, generator, constraints):
     totals = {s: Poly() for s in problem.candidates}
     total_time = Poly()
     vehicles = []
@@ -143,7 +227,9 @@ def build_deadline_model(problem: CvrpProblem, bases: dict[str, BaseRepresentati
                     for i in range(slots - 1):
                         banned = einsum("s,st,t->", x[i], (~finite).astype(float), x[i + 1])
                         constraints.append(equal_to(banned, 0))
-            constraints.append(less_equal(end, deadline_min))
+            recovery_constraint = (less_equal(end - time_limit, 0) if isinstance(time_limit, Poly)
+                                   else less_equal(end, time_limit))
+            constraints.append(recovery_constraint)
             total_time += end
         vehicles.append(VisitSlots(vehicle.vehicle_id, vehicle.base_id, data, x, end))
 
@@ -152,5 +238,4 @@ def build_deadline_model(problem: CvrpProblem, bases: dict[str, BaseRepresentati
             constraints.append(less_equal(assigned, 1))
     if recovery_count:
         constraints.append(equal_to(sum(totals.values(), Poly()), recovery_count))
-    model = Model(total_time if objective == "sum" else Poly(), constraints)
-    return DeadlineModel(model, tuple(vehicles), recovery_count, deadline_min)
+    return tuple(vehicles), total_time

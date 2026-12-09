@@ -61,6 +61,7 @@ class VerifiedPlan:
 class PlanStages:
     representative: VerifiedPlan | None
     refined: VerifiedPlan
+    solver_time_min: float | None = None
 
 
 @dataclass
@@ -74,6 +75,8 @@ class SpareAllocation:
     representative_search_floor_min: float | None = None
     stop_reason: str | None = None
     calls: list[dict] = field(default_factory=list)
+    best_searched: PlanStages | None = None
+    local_stats: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -318,11 +321,134 @@ def _rank_candidates(problem, model, orders_list, allocation, count, end_at):
     return sorted(ranked.values(), key=lambda item: item[0]), duplicates, rejected
 
 
-def _search(problem, bases, allocations, count, lower, initial, settings, solver, timings, cache):
+def _plan_value(stages):
+    return stages.refined.recovered, -stages.refined.recovery_min
+
+
+def _call_backend(solver, session, model, allocation, settings, timings, log, end_at, *, direct_bounds=None):
+    started = perf_counter()
+    remaining = end_at - started
+    try:
+        if remaining < 0.001:
+            log.update(status="WALL_TIME_LIMIT", remote_job_status="NOT_DISPATCHED")
+            return None
+        ms = min(settings.solver_ms, int(remaining * 1000))
+        log["solver_limit_ms"] = ms
+        if session is None:
+            return _bounded_call(solver, model, ms, remaining)
+        answer, error_type, worker_model, actual_ms = session.solve(
+            allocation.capacities, model.recovery_count, model.deadline_min, settings.objective,
+            ms, end_at, direct_bounds=direct_bounds,
+        )
+        log.update(worker_model_seconds=worker_model, solver_limit_ms=actual_ms)
+        if error_type is not None:
+            log.update(status="BACKEND_ERROR", error_type=error_type)
+            return None
+        if answer is None:
+            raise TimeoutError
+        return answer
+    except TimeoutError:
+        log.update(status="WALL_TIME_LIMIT", remote_job_status=(
+            "UNKNOWN" if session is None or session.request_in_flight else "NOT_DISPATCHED"
+        ))
+    except Exception as exc:
+        log.update(status="BACKEND_ERROR", error_type=type(exc).__name__)
+    finally:
+        log["wall_seconds"] = perf_counter() - started
+        timings["api"] += log["wall_seconds"]
+    return None
+
+
+def _evaluate_answer(problem, bases, model, allocation, answer, timings, cache, seen, log, end_at):
+    log.update(returned=answer.returned, rejected=answer.rejected, execution_seconds=answer.execution_seconds,
+               queue_seconds=answer.queue_seconds, response_seconds=answer.response_seconds,
+               engine_version=answer.engine_version)
+    timings_start = perf_counter()
+    time_by_plan = {}
+    candidate_times = []
+    orders_list = answer.orders
+    if model.time_grid is not None:
+        time_by_plan = {id(orders): value for orders, value in zip(answer.orders, answer.solver_times_min)
+                        if isfinite(value) and 0 <= value <= model.deadline_min + TIME_TOLERANCE}
+        orders_list = tuple(orders for orders in answer.orders if id(orders) in time_by_plan)
+        log.update(solver_times_min=answer.solver_times_min, candidate_times=candidate_times)
+    ranked, duplicates, rejected = _rank_candidates(problem, model, orders_list, allocation,
+                                                     model.recovery_count, end_at)
+    rejected += len(answer.orders) - len(orders_list)
+    timings["candidate_ranking"] += perf_counter() - timings_start
+    best = None
+    best_times = None
+    found_rep = inf
+    verified = reused = attempted = invalid_rep = invalid_dp = visited = 0
+    for score, orders in ranked:
+        if perf_counter() >= end_at:
+            break
+        visited += 1
+        key = score[2]
+        solver_time = time_by_plan.get(id(orders))
+        limit = model.deadline_min if solver_time is None else solver_time
+        if key in seen:
+            rep_min, refined_min = seen[key]
+            if rep_min <= limit + TIME_TOLERANCE:
+                reused += 1
+                found_rep = min(found_rep, rep_min)
+                if best_times is None or refined_min < best_times[1]:
+                    best_times = rep_min, refined_min, solver_time
+                if solver_time is not None:
+                    candidate_times.append(dict(solver_time_min=solver_time, representative_min=rep_min,
+                                                refined_min=refined_min, reused=True))
+            else:
+                invalid_rep += 1
+            continue
+
+        attempted += 1
+        try:
+            rep = _plan(problem, bases, orders, allocation.spares, timings,
+                        representative=True, deadline=limit, end_at=end_at)
+            if rep is None:
+                invalid_rep += 1
+                continue
+            refined = _plan(problem, bases, orders, allocation.spares, timings, cache=cache, end_at=end_at)
+        except SearchBudgetExpired:
+            visited -= 1
+            break
+        if refined is None:
+            invalid_dp += 1
+            continue
+        if refined.recovery_min > rep.recovery_min + TIME_TOLERANCE:
+            raise RuntimeError("全離陸候補DPで時刻が悪化しました")
+        verified += 1
+        found_rep = min(found_rep, rep.recovery_min)
+        seen[key] = rep.recovery_min, refined.recovery_min
+        stages = PlanStages(rep, refined, solver_time)
+        if best is None or _plan_value(stages) > _plan_value(best):
+            best = stages
+        if best_times is None or refined.recovery_min < best_times[1]:
+            best_times = rep.recovery_min, refined.recovery_min, solver_time
+        if solver_time is not None:
+            candidate_times.append(dict(solver_time_min=solver_time, representative_min=rep.recovery_min,
+                                        refined_min=refined.recovery_min, reused=False))
+    expired = perf_counter() >= end_at or visited < len(ranked)
+    log.update(status="FOUND" if verified or reused else ("WALL_TIME_LIMIT" if expired else "NOT_FOUND"),
+               verified=verified, reused_verified=reused, evaluation_attempts=attempted,
+               exact_duplicates=max(0, answer.returned - answer.rejected - len(answer.orders)),
+               equivalent_duplicates=duplicates, precheck_rejected=rejected,
+               representative_rejected=invalid_rep, refined_rejected=invalid_dp,
+               unprocessed=len(answer.orders) - duplicates - rejected - visited,
+               representative_min=best_times[0] if best_times else None,
+               refined_min=best_times[1] if best_times else None,
+               representative_ub_min=found_rep if isfinite(found_rep) else None)
+    if model.time_grid is not None:
+        log["solver_time_min"] = best_times[2] if best_times else None
+    return best, found_rep, expired
+
+
+def _search(problem, bases, allocations, count, lower, initial, settings, solver, timings, cache, *, runner=None):
     started = perf_counter()
     session = IsolatedAmplifySession(solver, problem, bases) if type(solver) is AmplifyDeadlineSolver else None
     try:
-        return _search_until(problem, bases, allocations, count, lower, initial, settings, solver,
+        runner = runner or _search_until
+        return runner(problem, bases, allocations, count, lower, initial, settings, solver,
                              timings, cache, session, started + settings.search_seconds)
     finally:
         if session is not None:
@@ -375,111 +501,28 @@ def _search_until(problem, bases, allocations, count, lower, initial, settings, 
             timings["model"] += model_seconds
             found_rep = inf
             for attempt in range(settings.retries + 1):
-                remaining = end_at - perf_counter()
-                if remaining < 0.001:
+                if end_at - perf_counter() < 0.001:
                     stop = "WALL_TIME_LIMIT"
                     break
                 log = dict(deadline_min=deadline, attempt=attempt + 1, size=size,
                            model_seconds=model_seconds if attempt == 0 else 0.0)
                 allocation.calls.append(log)
-                ms = min(settings.solver_ms, int(remaining * 1000))
-                log["solver_limit_ms"] = ms
-                t0 = perf_counter()
-                try:
-                    if session is None:
-                        answer = _bounded_call(solver, model, ms, remaining)
-                    else:
-                        answer, error_type, worker_model, actual_ms = session.solve(
-                            allocation.capacities, count, deadline, settings.objective, ms, end_at
-                        )
-                        log.update(worker_model_seconds=worker_model, solver_limit_ms=actual_ms)
-                        if error_type is not None:
-                            stop = "BACKEND_ERROR"
-                            log.update(status=stop, error_type=error_type)
-                            break
-                        if answer is None:
-                            raise TimeoutError
-                except TimeoutError:
-                    stop = "WALL_TIME_LIMIT"
-                    log.update(status=stop, remote_job_status=(
-                        "UNKNOWN" if session is None or session.request_in_flight else "NOT_DISPATCHED"
-                    ))
+                answer = _call_backend(solver, session, model, allocation, settings, timings, log, end_at)
+                if answer is None:
+                    stop = log["status"]
                     break
-                except Exception as exc:
-                    stop = "BACKEND_ERROR"
-                    log.update(status=stop, error_type=type(exc).__name__)
-                    break
-                finally:
-                    log["wall_seconds"] = perf_counter() - t0
-                    timings["api"] += log["wall_seconds"]
-
-                log.update(returned=answer.returned, rejected=answer.rejected, execution_seconds=answer.execution_seconds,
-                           queue_seconds=answer.queue_seconds, response_seconds=answer.response_seconds,
-                           engine_version=answer.engine_version)
-                best_this_call = None
-                verified = reused = attempted = invalid_rep = invalid_dp = 0
-                t0 = perf_counter()
-                ranked, duplicates, rejected = _rank_candidates(problem, model, answer.orders,
-                                                                 allocation, count, end_at)
-                timings["candidate_ranking"] += perf_counter() - t0
-                visited = 0
-                for score, orders in ranked:
-                    if perf_counter() >= end_at:
-                        stop = "WALL_TIME_LIMIT"
-                        break
-                    visited += 1
-                    key = score[2]
-                    if key in seen:
-                        rep_min, refined_min = seen[key]
-                        if rep_min <= deadline + TIME_TOLERANCE:
-                            reused += 1
-                            found_rep = min(found_rep, rep_min)
-                            if best_this_call is None or refined_min < best_this_call[1]:
-                                best_this_call = rep_min, refined_min
-                        else:
-                            invalid_rep += 1
-                        continue
-                    attempted += 1
-                    try:
-                        rep = _plan(problem, bases, orders, allocation.spares, timings,
-                                    representative=True, deadline=deadline, end_at=end_at)
-                        if rep is None:
-                            invalid_rep += 1
-                            continue
-                        refined = _plan(problem, bases, orders, allocation.spares, timings,
-                                        cache=cache, end_at=end_at)
-                    except SearchBudgetExpired:
-                        visited -= 1
-                        stop = "WALL_TIME_LIMIT"
-                        break
-                    if refined is None:
-                        invalid_dp += 1
-                        continue
-                    if refined.recovery_min > rep.recovery_min + TIME_TOLERANCE:
-                        raise RuntimeError("全離陸候補DPで時刻が悪化しました")
-                    verified += 1
-                    found_rep = min(found_rep, rep.recovery_min)
-                    seen[key] = rep.recovery_min, refined.recovery_min
-                    stages = PlanStages(rep, refined)
-                    if best_this_call is None or refined.recovery_min < best_this_call[1]:
-                        best_this_call = rep.recovery_min, refined.recovery_min
-                    if best_annealed is None or refined.recovery_min < best_annealed.refined.recovery_min:
+                stages, rep_upper, expired = _evaluate_answer(
+                    problem, bases, model, allocation, answer, timings, cache, seen, log, end_at
+                )
+                found_rep = min(found_rep, rep_upper)
+                if stages is not None:
+                    if best_annealed is None or stages.refined.recovery_min < best_annealed.refined.recovery_min:
                         best_annealed = stages
-                    if (refined.recovered, -refined.recovery_min) > (best.refined.recovered, -best.refined.recovery_min):
-                        best = stages
-                        source = "AMPLIFY_REFINED"
-                if perf_counter() >= end_at:
+                    if _plan_value(stages) > _plan_value(best):
+                        best, source = stages, "AMPLIFY_REFINED"
+                if expired:
                     stop = "WALL_TIME_LIMIT"
-                log.update(status="FOUND" if verified or reused else (stop or "NOT_FOUND"),
-                           verified=verified, reused_verified=reused, evaluation_attempts=attempted,
-                           exact_duplicates=max(0, answer.returned - answer.rejected - len(answer.orders)),
-                           equivalent_duplicates=duplicates, precheck_rejected=rejected,
-                           representative_rejected=invalid_rep, refined_rejected=invalid_dp,
-                           unprocessed=len(answer.orders) - duplicates - rejected - visited,
-                           representative_min=best_this_call[0] if best_this_call else None,
-                           refined_min=best_this_call[1] if best_this_call else None,
-                           representative_ub_min=found_rep if isfinite(found_rep) else None)
-                if verified or reused or stop:
+                if isfinite(found_rep) or stop:
                     break
             if isfinite(found_rep):
                 allocation.representative_upper_min = min(high, found_rep)
@@ -495,9 +538,12 @@ def _search_until(problem, bases, allocations, count, lower, initial, settings, 
 
 def solve_deadline_cvrp(problem: CvrpProblem, *, solver=None, settings=None) -> DeadlineSearchResult:
     """指定配分のフロー上界を検証し、任意で Amplify Constraint による締切探索を行う。"""
+    return _solve_cvrp(problem, settings or SearchSettings(), solver=solver)
+
+
+def _solve_cvrp(problem, settings, *, solver=None, runner=None):
     if len(problem.candidates) > 44:
         raise ValueError("評価仕様 v1.1 の通信断数は44基までです")
-    settings = settings or SearchSettings()
     started = perf_counter()
     timings = dict.fromkeys(("base_representatives", "max_flow", "initial", "lower_bound", "model",
                              "api", "candidate_ranking", "representative_schedule", "dp", "verification",
@@ -549,12 +595,12 @@ def solve_deadline_cvrp(problem: CvrpProblem, *, solver=None, settings=None) -> 
     best, source, best_annealed = initial, "CLASSICAL_INITIAL", None
     if count == 0 or (best.refined.recovered == count and best.refined.recovery_min <= lower + TIME_TOLERANCE):
         reason = "PROVEN_BOUND_MET"
-    elif solver is None:
+    elif solver is None and runner is None:
         reason = "CLASSICAL_ONLY" if initial.refined.recovered == count else "FLOW_UPPER_UNVERIFIED"
     else:
         timings["dp_initial"] = timings["dp"]
         best, source, best_annealed, reason = _search(problem, bases, allocations, count, lower, initial,
-                                                       settings, solver, timings, cache)
+                                                       settings, solver, timings, cache, runner=runner)
     timings.setdefault("dp_initial", timings["dp"])
     timings["dp_search"] = timings["dp"] - timings["dp_initial"]
     for allocation in allocations:
