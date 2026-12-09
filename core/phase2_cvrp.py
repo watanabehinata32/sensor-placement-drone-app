@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from math import inf, isfinite
+from time import perf_counter
 
 import numpy as np
 from scipy.sparse import csr_matrix
@@ -114,7 +115,16 @@ class FixedOrderResult:
         return isfinite(self.return_min)
 
 
-def _drive_minutes(graph, origins, destinations):
+class SearchBudgetExpired(TimeoutError):
+    """探索を途中で終了し、部分計画を破棄する。"""
+
+
+def check_search_budget(end_at):
+    if end_at is not None and perf_counter() >= end_at:
+        raise SearchBudgetExpired
+
+
+def _drive_minutes(graph, origins, destinations, *, end_at=None):
     """出発点を重複排除して計算し、必要な到着点の列だけを保持する。"""
     sources, row_indices = np.unique(np.asarray(origins, dtype=int), return_inverse=True)
     ends = np.asarray(destinations, dtype=int)
@@ -123,6 +133,7 @@ def _drive_minutes(graph, origins, destinations):
         # scipy は全頂点への距離を返す。まとめて計算する出発点数を抑える。
         batch_size = 64
         for start in range(0, len(sources), batch_size):
+            check_search_budget(end_at)
             batch = slice(start, start + batch_size)
             seconds = dijkstra(graph, directed=True, indices=sources[batch])
             minutes[batch] = seconds[:, ends] / 60
@@ -227,7 +238,8 @@ def base_representative_data(problem: CvrpProblem, base_id: str):
     return representatives, times
 
 
-def _schedule(problem, base_id, sensor_order, pools):
+def _schedule(problem, base_id, sensor_order, pools, *, cache=None, end_at=None):
+    check_search_budget(end_at)
     base_ids = problem.representative_times.base_ids
     if base_id not in base_ids:
         raise ValueError(f"車両がいる拠点のIDを指定してください: {base_id}")
@@ -248,15 +260,22 @@ def _schedule(problem, base_id, sensor_order, pools):
     launch_times = [problem.from_base_min[base_idx, vertices[0]] + setup]
     predecessors = []
     for position in range(1, len(options)):
+        check_search_budget(end_at)
         if not np.isfinite(launch_times[-1]).any():
             return infeasible
-        drive = _drive_minutes(problem.drive_graph, vertices[position - 1], vertices[position])
+        origins, destinations = vertices[position - 1], vertices[position]
+
+        def compute_drive():
+            return _drive_minutes(problem.drive_graph, origins, destinations, end_at=end_at)
+
+        drive = cache.drive_matrix(origins, destinations, compute_drive) if cache else compute_drive()
         previous_flight = np.array([candidate.flight_min for candidate in options[position - 1]])
         next_times = (launch_times[-1] + previous_flight)[:, None] + np.maximum(charge, drive + setup)
         parent = np.argmin(next_times, axis=0)
         predecessors.append(parent)
         launch_times.append(next_times[parent, np.arange(len(parent))])
 
+    check_search_budget(end_at)
     return_drive = problem.to_base_min[base_idx, vertices[-1]]
     recoveries = launch_times[-1] + np.array([candidate.recovery_offset_min for candidate in options[-1]])
     recoveries = np.where(np.isfinite(return_drive), recoveries, inf)
@@ -277,9 +296,19 @@ def _schedule(problem, base_id, sensor_order, pools):
                             stops[-1].landing_min + float(return_drive[last]))
 
 
-def optimize_launch_sites(problem: CvrpProblem, base_id: str, sensor_order: Iterable[str]) -> FixedOrderResult:
+def optimize_launch_sites(problem: CvrpProblem, base_id: str, sensor_order: Iterable[str],
+                          *, cache=None, end_at=None) -> FixedOrderResult:
     """固定順に全候補から選ぶ。DPの時刻更新は O(mK²)、走行時間の探索は別途必要。"""
-    return _schedule(problem, base_id, tuple(sensor_order), problem.candidates)
+    check_search_budget(end_at)
+    order = tuple(sensor_order)
+    if cache is None:
+        return _schedule(problem, base_id, order, problem.candidates, end_at=end_at)
+    cache.ensure_problem(problem)
+
+    def compute():
+        return _schedule(problem, base_id, order, problem.candidates, cache=cache, end_at=end_at)
+
+    return cache.fixed_order(base_id, order, compute)
 
 
 def evaluate_representative_route(problem: CvrpProblem, base_id: str,
@@ -291,14 +320,14 @@ def evaluate_representative_route(problem: CvrpProblem, base_id: str,
 
 
 def evaluate_base_representative_route(problem: CvrpProblem, base_id: str, sensor_order: Iterable[str],
-                                       representatives: Mapping[str, LaunchCandidate]) -> FixedOrderResult:
+                                       representatives: Mapping[str, LaunchCandidate], *, end_at=None) -> FixedOrderResult:
     """指定拠点の代表だけを使って固定順序の時刻表を再計算する。"""
     order = tuple(sensor_order)
     pools = {s: (representatives[s],) if s in representatives else () for s in order}
-    return _schedule(problem, base_id, order, pools)
+    return _schedule(problem, base_id, order, pools, end_at=end_at)
 
 
-def verification_instance(problem: CvrpProblem, routes: Mapping[str, FixedOrderResult]):
+def verification_instance(problem: CvrpProblem, routes: Mapping[str, FixedOrderResult], *, end_at=None):
     """車両ID別の計画を、既存 verify_plan(inst, routes, spares=...) 用に変換する。"""
     vehicle_by_id = {vehicle.vehicle_id: vehicle for vehicle in problem.vehicles}
     selected = {}
@@ -338,7 +367,7 @@ def verification_instance(problem: CvrpProblem, routes: Mapping[str, FixedOrderR
     instance = Instance(
         vehicles=list(problem.vehicles), flights=flights, targets=list(problem.representatives),
         unreachable=list(problem.unreachable_sensor_ids),
-        drive=_drive_minutes(problem.drive_graph, vertices, vertices),
+        drive=_drive_minutes(problem.drive_graph, vertices, vertices, end_at=end_at),
         labels=list(base_ids) + [f"vertex:{v}" for v in vertices[len(base_ids):]],
         point_of_base=point_of_base, point_of_flight=point_of_flight, cfg=problem.cfg,
         sensor_xy=problem.sensor_xy,

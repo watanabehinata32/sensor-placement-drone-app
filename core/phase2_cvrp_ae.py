@@ -1,5 +1,7 @@
 """Amplify AE v1 Constraint クライアントと、二次不等式の疎通確認。"""
 from dataclasses import dataclass
+from multiprocessing import get_context
+from time import perf_counter
 
 from amplify import AmplifyAEClient, ConstraintList, Model, Poly, VariableGenerator, equal_to, less_equal, solve
 
@@ -92,3 +94,81 @@ class AmplifyDeadlineSolver:
             _seconds(getattr(result, "response_time", None)),
             getattr(response, "version", None),
         )
+
+
+def _solve_in_worker(connection, solver, problem, bases):
+    # AmplifyのネイティブModelはプロセス間でシリアライズできない。
+    from .phase2_cvrp_model import build_deadline_model
+
+    with connection:
+        while True:
+            try:
+                capacities, count, deadline, objective, solver_ms, end_at = connection.recv()
+            except EOFError:
+                return
+            try:
+                start = perf_counter()
+                model = build_deadline_model(problem, bases, capacities, count, deadline,
+                                             objective=objective)
+                model_seconds = perf_counter() - start
+                remaining_ms = int((end_at - perf_counter()) * 1000)
+                if remaining_ms < 1:
+                    connection.send((None, None, model_seconds, 0))
+                    continue
+                solver_ms = min(solver_ms, remaining_ms)
+                result = solver(model, solver_ms)
+            except Exception as exc:
+                connection.send((None, type(exc).__name__, None, None))
+            else:
+                connection.send((result, None, model_seconds, solver_ms))
+
+
+class IsolatedAmplifySession:
+    """ネイティブSDKの実行を分離し、親プロセスの待機を終了できるようにする。"""
+
+    def __init__(self, solver, problem, bases):
+        self._context = get_context("spawn")
+        self._args = solver, problem, bases
+        self._connection = None
+        self._process = None
+        self.request_in_flight = False
+
+    def _start(self):
+        parent, child = self._context.Pipe()
+        process = self._context.Process(target=_solve_in_worker, args=(child, *self._args), daemon=True)
+        try:
+            process.start()
+        except BaseException:
+            parent.close()
+            raise
+        finally:
+            child.close()
+        self._connection = parent
+        self._process = process
+
+    def solve(self, capacities, count, deadline, objective, solver_ms, end_at):
+        if self._connection is None:
+            self._start()
+        remaining = end_at - perf_counter()
+        if remaining < 0.001:
+            raise TimeoutError
+        self._connection.send((capacities, count, deadline, objective, solver_ms, end_at))
+        self.request_in_flight = True
+        if not self._connection.poll(max(0, end_at - perf_counter())):
+            raise TimeoutError
+        reply = self._connection.recv()
+        self.request_in_flight = False
+        return reply
+
+    def close(self):
+        if self._connection is None:
+            return
+        self._connection.close()
+        if self._process.is_alive():
+            self._process.terminate()
+        self._process.join(timeout=0.05)
+        if self._process.is_alive():
+            self._process.kill()
+            self._process.join(timeout=0.05)
+        if self._process.exitcode is not None:
+            self._process.close()

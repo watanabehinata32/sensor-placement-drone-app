@@ -237,10 +237,10 @@ class FlowAndSearchTest(unittest.TestCase):
     def test_flow_upper_is_not_proven_without_a_feasible_witness(self):
         problem = line_problem({"s": (400, 200)}, length=1000)
 
-        def constrained(problem, base, sensors):
+        def constrained(problem, base, sensors, **kwargs):
             if sensors:
                 return FixedOrderResult(base, sensors, (), float("inf"), float("inf"))
-            return optimize_launch_sites(problem, base, sensors)
+            return optimize_launch_sites(problem, base, sensors, **kwargs)
 
         with patch("core.phase2_cvrp_deadline.optimize_launch_sites", constrained):
             result = solve_deadline_cvrp(problem)

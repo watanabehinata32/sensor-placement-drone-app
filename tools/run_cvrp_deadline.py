@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import platform
+import resource
 import subprocess
 import sys
 from time import perf_counter
@@ -80,6 +81,17 @@ def _trial(case, trial, settings, solver):
     after = outcome.best.refined.recovery_min
     initial = outcome.initial_best.refined.recovery_min
     annealed = outcome.best_annealed
+    dp_cache = outcome.cache_stats
+    for stats in dp_cache.values():
+        lookups = stats["hits"] + stats["misses"]
+        stats["hit_rate"] = stats["hits"] / lookups if lookups else None
+    candidate_metrics = {key: sum(call.get(key, 0) for call in calls) for key in (
+        "returned", "rejected", "exact_duplicates", "equivalent_duplicates", "reused_verified",
+        "verified", "precheck_rejected", "representative_rejected", "refined_rejected", "unprocessed",
+    )}
+    rss_unit = 1 if sys.platform == "darwin" else 1024
+    peak_rss = dict(parent=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * rss_unit,
+                    children=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * rss_unit)
     return dict(
         case=case, trial=trial,
         comm_down=len(problem.candidates), reachable=len(problem.representatives),
@@ -106,7 +118,8 @@ def _trial(case, trial, settings, solver):
         ) for a in outcome.allocations],
         solve_calls=len(calls), verified_calls=sum(c["status"] == "FOUND" for c in calls),
         feasible_call_rate=(sum(c["status"] == "FOUND" for c in calls) / len(calls) if calls else None),
-        stop_reason=outcome.stop_reason,
+        stop_reason=outcome.stop_reason, dp_cache=dp_cache, candidates=candidate_metrics,
+        process_peak_rss_bytes=peak_rss,
         seconds=dict(preprocessing=pre_seconds, wall=wall, **outcome.seconds,
                      engine=_available_total(calls, "execution_seconds"),
                      queue=_available_total(calls, "queue_seconds"),

@@ -1,7 +1,7 @@
 """最大フロー、締切探索、全候補DPと独立検証をつなぐ。"""
 from concurrent.futures import Future
 from dataclasses import dataclass, field
-from math import dist, inf, isfinite
+from math import dist, fsum, inf, isfinite
 from threading import Thread
 from time import perf_counter
 
@@ -11,10 +11,14 @@ from .phase2_bounds import slot_flow_lower_bound
 from .phase2_cvrp import (
     CvrpProblem,
     FixedOrderResult,
+    SearchBudgetExpired,
+    check_search_budget,
     evaluate_base_representative_route,
     optimize_launch_sites,
     verification_instance,
 )
+from .phase2_cvrp_ae import AmplifyDeadlineSolver, IsolatedAmplifySession
+from .phase2_cvrp_cache import CvrpDPCache, MIB
 from .phase2_cvrp_model import TIME_TOLERANCE, build_base_representatives, build_deadline_model
 from .phase2_initial import bottleneck_assignment
 from .phase2_maxflow import max_flow_assignment
@@ -30,6 +34,8 @@ class SearchSettings:
     search_seconds: float = 60.0
     solver_ms: int = 3000
     resolution_min: float = 1.0
+    drive_cache_bytes: int = 64 * MIB
+    route_cache_bytes: int = 4 * MIB
 
     def __post_init__(self):
         if self.objective not in {"feasibility", "sum"}:
@@ -84,6 +90,7 @@ class DeadlineSearchResult:
     allocations: tuple[SpareAllocation, ...]
     stop_reason: str
     seconds: dict[str, float]
+    cache_stats: dict[str, dict[str, int]]
 
     @property
     def full_time_proven(self):
@@ -119,13 +126,14 @@ def _greedy_order(sensors, base):
     return tuple(order)
 
 
-def verify_cvrp_routes(problem, routes, spares, expected_count):
+def verify_cvrp_routes(problem, routes, spares, expected_count, *, end_at=None):
     """既存の時刻・容量検証に、候補の所属、実距離と滞空時間、回復数を加える。"""
     if routes.keys() != {v.vehicle_id for v in problem.vehicles}:
         return ["車両IDが一致しません"], None
     if any(not route.feasible for route in routes.values()):
         return ["時刻表または帰着不能な巡回があります"], None
-    inst, by_index = verification_instance(problem, routes)
+    inst, by_index = verification_instance(problem, routes, end_at=end_at)
+    check_search_budget(end_at)
     result = verify_plan(inst, by_index, spares)
     violations = result["violations"]
     if len(result["recovered"]) != expected_count:
@@ -159,35 +167,42 @@ def verify_cvrp_routes(problem, routes, spares, expected_count):
     return violations, result
 
 
-def _plan(problem, bases, orders, spares, timings, *, representative=False, deadline=None):
+def _plan(problem, bases, orders, spares, timings, *, representative=False, deadline=None,
+          cache=None, end_at=None):
     started = perf_counter()
     routes = {}
-    for v in problem.vehicles:
-        order = orders[v.vehicle_id]
-        if representative:
-            routes[v.vehicle_id] = evaluate_base_representative_route(
-                problem, v.base_id, order, bases[v.base_id].candidates
-            )
-        else:
-            routes[v.vehicle_id] = optimize_launch_sites(problem, v.base_id, order)
-    timings["representative_schedule" if representative else "dp"] += perf_counter() - started
+    try:
+        for v in problem.vehicles:
+            check_search_budget(end_at)
+            order = orders[v.vehicle_id]
+            if representative:
+                routes[v.vehicle_id] = evaluate_base_representative_route(
+                    problem, v.base_id, order, bases[v.base_id].candidates, end_at=end_at
+                )
+            else:
+                routes[v.vehicle_id] = optimize_launch_sites(problem, v.base_id, order,
+                                                              cache=cache, end_at=end_at)
+    finally:
+        timings["representative_schedule" if representative else "dp"] += perf_counter() - started
     if any(not route.feasible for route in routes.values()):
         return None
     if deadline is not None and any(r.last_recovery_min > deadline + TIME_TOLERANCE for r in routes.values()):
         return None
+    check_search_budget(end_at)
     started = perf_counter()
     count = sum(len(order) for order in orders.values())
-    violations, result = verify_cvrp_routes(problem, routes, spares, count)
-    timings["verification"] += perf_counter() - started
+    try:
+        violations, result = verify_cvrp_routes(problem, routes, spares, count, end_at=end_at)
+    finally:
+        timings["verification"] += perf_counter() - started
     if violations:
         return None
     return VerifiedPlan(routes, spares, result["makespan_recovery"], result["makespan_return"], count)
 
-
-def _initial_plan(problem, bases, assignment, spares, timings):
+def _initial_plan(problem, bases, assignment, spares, timings, cache):
     orders = {v.vehicle_id: _greedy_order(assignment.get(v.idx, ()), bases[v.base_id])
               for v in problem.vehicles}
-    refined = _plan(problem, bases, orders, spares, timings)
+    refined = _plan(problem, bases, orders, spares, timings, cache=cache)
     if refined is None:
         # 一般条件でフローが上界に留まるときも、検証済みの回復数を保持する。
         retained = {}
@@ -196,16 +211,16 @@ def _initial_plan(problem, bases, assignment, spares, timings):
             for s in orders[v.vehicle_id]:
                 proposed = order + (s,)
                 t0 = perf_counter()
-                feasible = optimize_launch_sites(problem, v.base_id, proposed).feasible
+                feasible = optimize_launch_sites(problem, v.base_id, proposed, cache=cache).feasible
                 timings["dp"] += perf_counter() - t0
                 if feasible:
                     order = proposed
             retained[v.vehicle_id] = order
         orders = retained
-        refined = _plan(problem, bases, orders, spares, timings)
+        refined = _plan(problem, bases, orders, spares, timings, cache=cache)
         if refined is None:
             orders = {v.vehicle_id: () for v in problem.vehicles}
-            refined = _plan(problem, bases, orders, spares, timings)
+            refined = _plan(problem, bases, orders, spares, timings, cache=cache)
         if refined is None:
             raise RuntimeError("空の初期計画を検証できません")
     representative = _plan(problem, bases, orders, spares, timings, representative=True)
@@ -250,6 +265,7 @@ def _lower_bounds(problem, eligible, count):
 
 def _bounded_call(solver, model, solver_ms, remaining):
     """通信待ちで探索期限を越えたら呼び出し元は初期解を返せるようにする。"""
+    end_at = perf_counter() + remaining
     future = Future()
 
     def run():
@@ -259,15 +275,68 @@ def _bounded_call(solver, model, solver_ms, remaining):
             future.set_exception(exc)
 
     Thread(target=run, daemon=True).start()
-    return future.result(timeout=remaining)
+    return future.result(timeout=max(0, end_at - perf_counter()))
 
 
-def _search(problem, bases, allocations, count, lower, initial, settings, solver, timings):
+def _plan_key(problem, orders, capacities, spares):
+    # Vehicleに固有の性能はなく、拠点・容量・予備の状態が一致する場合だけ交換できる。
+    return tuple(sorted((v.base_id, capacities[v.idx], v.idx in spares, tuple(orders[v.vehicle_id]))
+                        for v in problem.vehicles))
+
+
+def _rank_candidates(problem, model, orders_list, allocation, count, end_at):
+    vehicle_ids = {v.vehicle_id for v in problem.vehicles}
+    ranked = {}
+    duplicates = rejected = 0
+    for orders in orders_list:
+        if perf_counter() >= end_at:
+            break
+        if orders.keys() != vehicle_ids:
+            rejected += 1
+            continue
+        sensors = [sensor for order in orders.values() for sensor in order]
+        if len(sensors) != count or len(set(sensors)) != count:
+            rejected += 1
+            continue
+        try:
+            ends = [model.representative_recovery(v, orders[v.vehicle_id]) for v in model.vehicles]
+        except KeyError:
+            rejected += 1
+            continue
+        worst = max(ends, default=0.0)
+        if not isfinite(worst) or worst > model.deadline_min + TIME_TOLERANCE:
+            rejected += 1
+            continue
+        key = _plan_key(problem, orders, allocation.capacities, allocation.spares)
+        tie = tuple(tuple(orders[v.vehicle_id]) for v in problem.vehicles)
+        score = worst, fsum(sorted(ends)), key, tie
+        if key in ranked:
+            duplicates += 1
+            if ranked[key][0] <= score:
+                continue
+        ranked[key] = score, orders
+    return sorted(ranked.values(), key=lambda item: item[0]), duplicates, rejected
+
+
+def _search(problem, bases, allocations, count, lower, initial, settings, solver, timings, cache):
+    started = perf_counter()
+    session = IsolatedAmplifySession(solver, problem, bases) if type(solver) is AmplifyDeadlineSolver else None
+    try:
+        return _search_until(problem, bases, allocations, count, lower, initial, settings, solver,
+                             timings, cache, session, started + settings.search_seconds)
+    finally:
+        if session is not None:
+            session.close()
+        timings["search_wall"] = perf_counter() - started
+        timings["search_overrun"] = max(0.0, timings["search_wall"] - settings.search_seconds)
+
+
+def _search_until(problem, bases, allocations, count, lower, initial, settings, solver, timings,
+                  cache, session, end_at):
     best = initial
     source = "CLASSICAL_INITIAL"
     best_annealed = None
-    started = perf_counter()
-    end_at = started + settings.search_seconds
+    seen = {}
     distinct_deadlines = 0
     active = []
     for allocation in allocations:
@@ -314,12 +383,27 @@ def _search(problem, bases, allocations, count, lower, initial, settings, solver
                            model_seconds=model_seconds if attempt == 0 else 0.0)
                 allocation.calls.append(log)
                 ms = min(settings.solver_ms, int(remaining * 1000))
+                log["solver_limit_ms"] = ms
                 t0 = perf_counter()
                 try:
-                    answer = _bounded_call(solver, model, ms, remaining)
+                    if session is None:
+                        answer = _bounded_call(solver, model, ms, remaining)
+                    else:
+                        answer, error_type, worker_model, actual_ms = session.solve(
+                            allocation.capacities, count, deadline, settings.objective, ms, end_at
+                        )
+                        log.update(worker_model_seconds=worker_model, solver_limit_ms=actual_ms)
+                        if error_type is not None:
+                            stop = "BACKEND_ERROR"
+                            log.update(status=stop, error_type=error_type)
+                            break
+                        if answer is None:
+                            raise TimeoutError
                 except TimeoutError:
                     stop = "WALL_TIME_LIMIT"
-                    log["status"] = stop
+                    log.update(status=stop, remote_job_status=(
+                        "UNKNOWN" if session is None or session.request_in_flight else "NOT_DISPATCHED"
+                    ))
                     break
                 except Exception as exc:
                     stop = "BACKEND_ERROR"
@@ -333,39 +417,69 @@ def _search(problem, bases, allocations, count, lower, initial, settings, solver
                            queue_seconds=answer.queue_seconds, response_seconds=answer.response_seconds,
                            engine_version=answer.engine_version)
                 best_this_call = None
-                verified = 0
-                for orders in answer.orders:
+                verified = reused = attempted = invalid_rep = invalid_dp = 0
+                t0 = perf_counter()
+                ranked, duplicates, rejected = _rank_candidates(problem, model, answer.orders,
+                                                                 allocation, count, end_at)
+                timings["candidate_ranking"] += perf_counter() - t0
+                visited = 0
+                for score, orders in ranked:
                     if perf_counter() >= end_at:
                         stop = "WALL_TIME_LIMIT"
                         break
-                    sensors = [sensor for order in orders.values() for sensor in order]
-                    if (orders.keys() != {v.vehicle_id for v in problem.vehicles}
-                            or len(sensors) != count or len(set(sensors)) != count):
+                    visited += 1
+                    key = score[2]
+                    if key in seen:
+                        rep_min, refined_min = seen[key]
+                        if rep_min <= deadline + TIME_TOLERANCE:
+                            reused += 1
+                            found_rep = min(found_rep, rep_min)
+                            if best_this_call is None or refined_min < best_this_call[1]:
+                                best_this_call = rep_min, refined_min
+                        else:
+                            invalid_rep += 1
                         continue
-                    rep = _plan(problem, bases, orders, allocation.spares, timings,
-                                representative=True, deadline=deadline)
-                    if rep is None:
-                        continue
-                    refined = _plan(problem, bases, orders, allocation.spares, timings)
+                    attempted += 1
+                    try:
+                        rep = _plan(problem, bases, orders, allocation.spares, timings,
+                                    representative=True, deadline=deadline, end_at=end_at)
+                        if rep is None:
+                            invalid_rep += 1
+                            continue
+                        refined = _plan(problem, bases, orders, allocation.spares, timings,
+                                        cache=cache, end_at=end_at)
+                    except SearchBudgetExpired:
+                        visited -= 1
+                        stop = "WALL_TIME_LIMIT"
+                        break
                     if refined is None:
+                        invalid_dp += 1
                         continue
                     if refined.recovery_min > rep.recovery_min + TIME_TOLERANCE:
                         raise RuntimeError("全離陸候補DPで時刻が悪化しました")
                     verified += 1
                     found_rep = min(found_rep, rep.recovery_min)
+                    seen[key] = rep.recovery_min, refined.recovery_min
                     stages = PlanStages(rep, refined)
-                    if best_this_call is None or refined.recovery_min < best_this_call.refined.recovery_min:
-                        best_this_call = stages
+                    if best_this_call is None or refined.recovery_min < best_this_call[1]:
+                        best_this_call = rep.recovery_min, refined.recovery_min
                     if best_annealed is None or refined.recovery_min < best_annealed.refined.recovery_min:
                         best_annealed = stages
                     if (refined.recovered, -refined.recovery_min) > (best.refined.recovered, -best.refined.recovery_min):
                         best = stages
                         source = "AMPLIFY_REFINED"
-                log.update(status="FOUND" if verified else (stop or "NOT_FOUND"), verified=verified,
-                           representative_min=best_this_call.representative.recovery_min if best_this_call else None,
-                           refined_min=best_this_call.refined.recovery_min if best_this_call else None,
+                if perf_counter() >= end_at:
+                    stop = "WALL_TIME_LIMIT"
+                log.update(status="FOUND" if verified or reused else (stop or "NOT_FOUND"),
+                           verified=verified, reused_verified=reused, evaluation_attempts=attempted,
+                           exact_duplicates=max(0, answer.returned - answer.rejected - len(answer.orders)),
+                           equivalent_duplicates=duplicates, precheck_rejected=rejected,
+                           representative_rejected=invalid_rep, refined_rejected=invalid_dp,
+                           unprocessed=len(answer.orders) - duplicates - rejected - visited,
+                           representative_min=best_this_call[0] if best_this_call else None,
+                           refined_min=best_this_call[1] if best_this_call else None,
                            representative_ub_min=found_rep if isfinite(found_rep) else None)
-                if verified or stop:
+                if verified or reused or stop:
                     break
             if isfinite(found_rep):
                 allocation.representative_upper_min = min(high, found_rep)
@@ -376,7 +490,6 @@ def _search(problem, bases, allocations, count, lower, initial, settings, solver
                 break
         if not requested and stop is None:
             stop = "REPRESENTATIVE_SEARCH_EXHAUSTED"
-    timings["search_wall"] = perf_counter() - started
     return best, source, best_annealed, stop
 
 
@@ -387,7 +500,9 @@ def solve_deadline_cvrp(problem: CvrpProblem, *, solver=None, settings=None) -> 
     settings = settings or SearchSettings()
     started = perf_counter()
     timings = dict.fromkeys(("base_representatives", "max_flow", "initial", "lower_bound", "model",
-                             "api", "representative_schedule", "dp", "verification", "search_wall"), 0.0)
+                             "api", "candidate_ranking", "representative_schedule", "dp", "verification",
+                             "search_wall", "search_overrun"), 0.0)
+    cache = CvrpDPCache(problem, drive_bytes=settings.drive_cache_bytes, route_bytes=settings.route_cache_bytes)
     bases = build_base_representatives(problem)
     timings["base_representatives"] = perf_counter() - started
     eligible = {s: tuple(v.idx for v in problem.vehicles if s in bases[v.base_id].candidates)
@@ -410,12 +525,12 @@ def solve_deadline_cvrp(problem: CvrpProblem, *, solver=None, settings=None) -> 
         upper = sum(map(len, assignment.values()))
         timings["max_flow"] += perf_counter() - t0
         t0 = perf_counter()
-        seeds = [_initial_plan(problem, bases, assignment, spares, timings)]
+        seeds = [_initial_plan(problem, bases, assignment, spares, timings, cache)]
         if upper:
             balanced = bottleneck_assignment(eligible, proxy_earliest, capacities, step, upper,
                                              flow_func=edmonds_karp)
             if balanced is not None and balanced != assignment:
-                seeds.append(_initial_plan(problem, bases, balanced, spares, timings))
+                seeds.append(_initial_plan(problem, bases, balanced, spares, timings, cache))
         timings["initial"] += perf_counter() - t0
         initial = max(seeds, key=lambda p: (p.refined.recovered, -p.refined.recovery_min))
         representative_seed = min((s.representative for s in seeds
@@ -437,11 +552,14 @@ def solve_deadline_cvrp(problem: CvrpProblem, *, solver=None, settings=None) -> 
     elif solver is None:
         reason = "CLASSICAL_ONLY" if initial.refined.recovered == count else "FLOW_UPPER_UNVERIFIED"
     else:
+        timings["dp_initial"] = timings["dp"]
         best, source, best_annealed, reason = _search(problem, bases, allocations, count, lower, initial,
-                                                       settings, solver, timings)
+                                                       settings, solver, timings, cache)
+    timings.setdefault("dp_initial", timings["dp"])
+    timings["dp_search"] = timings["dp"] - timings["dp_initial"]
     for allocation in allocations:
         if allocation.stop_reason is None:
             allocation.stop_reason = "BELOW_RECOVERY_TARGET" if allocation.flow_upper < count else reason
     timings["total"] = perf_counter() - started
     return DeadlineSearchResult(best, initial, source, best_annealed, count, best.refined.recovered == count,
-                                lower, capacity_bound, slot_bound, tuple(allocations), reason, timings)
+                                lower, capacity_bound, slot_bound, tuple(allocations), reason, timings, cache.stats())
