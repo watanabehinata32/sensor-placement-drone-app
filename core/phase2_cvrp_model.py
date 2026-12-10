@@ -1,5 +1,5 @@
 """拠点別代表地点を使う訪問枠モデル。Amplify AE Constraint 用の制約を保持する。"""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from math import ceil, isfinite
 
@@ -136,15 +136,7 @@ class DeadlineModel:
 
     @staticmethod
     def representative_recovery(vehicle, order):
-        """a+h に g を加算した最後の回復時刻。未使用車は0分。"""
-        if not order:
-            return 0.0
-        times = vehicle.data.times
-        index = {s: i for i, s in enumerate(times.sensor_ids)}
-        route = [index[s] for s in order]
-        first = route[0]
-        end = times.first_launch_min[0, first] + times.recovery_offset_min[first]
-        return float(end + sum(vehicle.data.recovery_gap_min[s, t] for s, t in zip(route, route[1:])))
+        return representative_recovery(vehicle.data, order)
 
     def size(self):
         """目的と全制約の多項式の出現項数。同じ結合が複数式に出ればそれぞれ数える。"""
@@ -160,8 +152,45 @@ class DeadlineModel:
                     linear_terms=linear, quadratic_terms=quadratic, constraints=len(self.model.constraints))
 
 
+def representative_recovery(data, order, index=None):
+    """a+h に g を加算した最後の回復時刻。未使用車は0分。"""
+    if not order:
+        return 0.0
+    times = data.times
+    if index is None:
+        index = {sensor: i for i, sensor in enumerate(times.sensor_ids)}
+    route = [index[sensor] for sensor in order]
+    first = route[0]
+    end = times.first_launch_min[0, first] + times.recovery_offset_min[first]
+    return float(end + sum(data.recovery_gap_min[s, t] for s, t in zip(route, route[1:])))
+
+
+@dataclass(frozen=True)
+class VisitScope:
+    vehicle_ids: tuple[str, ...]
+    sensor_ids: tuple[str, ...]
+
+
+def _restrict_base(data, sensors):
+    times = data.times
+    indices = np.array([i for i, sensor in enumerate(times.sensor_ids) if sensor in sensors], dtype=int)
+    pairs = np.ix_(indices, indices)
+    ids = tuple(times.sensor_ids[i] for i in indices)
+    selected = replace(times, sensor_ids=ids,
+                       drive_from_base_min=times.drive_from_base_min[:, indices],
+                       first_launch_min=times.first_launch_min[:, indices],
+                       drive_between_min=times.drive_between_min[pairs],
+                       transition_min=times.transition_min[pairs],
+                       flight_min=times.flight_min[indices],
+                       recovery_offset_min=times.recovery_offset_min[indices],
+                       drive_to_base_min=times.drive_to_base_min[indices],
+                       launch_to_return_min=times.launch_to_return_min[indices])
+    return BaseRepresentatives({sensor: data.candidates[sensor] for sensor in ids}, selected,
+                               data.recovery_gap_min[pairs])
+
+
 def build_deadline_model(problem: CvrpProblem, bases: dict[str, BaseRepresentatives], capacities,
-                         recovery_count: int, deadline_min: float, *, objective="feasibility") -> DeadlineModel:
+                         recovery_count: int, deadline_min: float, *, objective="feasibility", scope: VisitScope | None = None) -> DeadlineModel:
     """予備配分と D を固定して x[v,i,s]、T[v]、Constraint モデルを作る。"""
     if objective not in {"feasibility", "sum"}:
         raise ValueError("objective は feasibility または sum を指定してください")
@@ -170,7 +199,17 @@ def build_deadline_model(problem: CvrpProblem, bases: dict[str, BaseRepresentati
 
     generator = VariableGenerator()
     constraints = ConstraintList()
-    vehicles, total_time = _build_visit_slots(problem, bases, capacities, recovery_count,
+    vehicles, sensors = problem.vehicles, problem.candidates
+    if scope is not None:
+        vehicle_ids, sensor_ids = set(scope.vehicle_ids), set(scope.sensor_ids)
+        vehicles = tuple(v for v in vehicles if v.vehicle_id in vehicle_ids)
+        if len(vehicles) != len(scope.vehicle_ids) or len(sensor_ids) != len(scope.sensor_ids):
+            raise ValueError("部分問題の車両またはセンサーが重複しているか不明です")
+        if not sensor_ids.issubset(sensors) or recovery_count > len(sensor_ids):
+            raise ValueError("部分問題のセンサーまたは回復数が不正です")
+        sensors = tuple(s for s in sensors if s in sensor_ids)
+        bases = {base: _restrict_base(bases[base], sensor_ids) for base in {v.base_id for v in vehicles}}
+    vehicles, total_time = _build_visit_slots(vehicles, sensors, bases, capacities, recovery_count,
                                                deadline_min, generator, constraints)
     model = Model(total_time if objective == "sum" else Poly(), constraints)
     return DeadlineModel(model, vehicles, recovery_count, deadline_min)
@@ -191,17 +230,17 @@ def build_direct_model(problem: CvrpProblem, bases: dict[str, BaseRepresentative
         offset = sum(((1 << i) * bit for i, bit in enumerate(time_bits)), Poly())
         objective += grid.delta * offset
         constraints.append(less_equal(offset, grid.max_offset))
-    vehicles, _ = _build_visit_slots(problem, bases, capacities, recovery_count,
+    vehicles, _ = _build_visit_slots(problem.vehicles, problem.candidates, bases, capacities, recovery_count,
                                      objective, generator, constraints)
     return DeadlineModel(Model(objective, constraints), vehicles, recovery_count,
                          grid.minutes(grid.upper_tick), grid, time_bits)
 
 
-def _build_visit_slots(problem, bases, capacities, recovery_count, time_limit, generator, constraints):
-    totals = {s: Poly() for s in problem.candidates}
+def _build_visit_slots(fleet, sensors, bases, capacities, recovery_count, time_limit, generator, constraints):
+    totals = {s: Poly() for s in sensors}
     total_time = Poly()
     vehicles = []
-    for vehicle in problem.vehicles:
+    for vehicle in fleet:
         data = bases[vehicle.base_id]
         times = data.times
         slots = min(capacities[vehicle.idx], recovery_count) if times.sensor_ids else 0

@@ -1,5 +1,6 @@
 """同一問題内の走行行列・固定順巡回を、バイト上限付きで再利用する。"""
 from collections import OrderedDict
+from copy import copy
 from dataclasses import astuple
 from sys import getsizeof
 
@@ -15,6 +16,11 @@ class ByteLRU:
         self.byte_limit = byte_limit
         self.entries = OrderedDict()
         self.bytes = self.peak_bytes = self.hits = self.misses = self.evictions = 0
+
+    def fork(self):
+        child = copy(self)
+        child.entries = self.entries.copy()
+        return child
 
     def clear(self):
         self.entries.clear()
@@ -54,6 +60,13 @@ class CvrpDPCache:
         self._timing = self._timing_key(problem)
         self.drive = ByteLRU(drive_bytes)
         self.routes = ByteLRU(route_bytes)
+
+    def fork(self):
+        """計測分岐間で読み取り専用の値を共有し、LRUの更新は分離する。"""
+        child = copy(self)
+        child.drive = self.drive.fork()
+        child.routes = self.routes.fork()
+        return child
 
     @staticmethod
     def _timing_key(problem):

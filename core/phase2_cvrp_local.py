@@ -28,8 +28,9 @@ def _insert(order, position, sensor):
     return order[:position] + (sensor,) + order[position:]
 
 
-def _moves(problem, bases, orders, allocation):
-    for vehicle in problem.vehicles:
+def _moves(problem, bases, orders, allocation, *, vehicles=None, include_internal=True):
+    fleet = problem.vehicles if vehicles is None else vehicles
+    for vehicle in fleet if include_internal else ():
         vehicle_id = vehicle.vehicle_id
         order = orders[vehicle_id]
         for i, sensor in enumerate(order):
@@ -40,7 +41,7 @@ def _moves(problem, bases, orders, allocation):
         for i, j in combinations(range(len(order)), 2):
             yield {vehicle_id: order[:i] + order[i:j + 1][::-1] + order[j + 1:]}
 
-    for v, w in combinations(problem.vehicles, 2):
+    for v, w in combinations(fleet, 2):
         v_id, w_id = v.vehicle_id, w.vehicle_id
         left, right = orders[v_id], orders[w_id]
         v_eligible, w_eligible = bases[v.base_id].candidates, bases[w.base_id].candidates
@@ -98,9 +99,9 @@ def _verify_improvement(problem, routes, allocation, count, timings, end_at):
 
 
 def _local_search(problem, bases, allocations, count, lower, initial, settings, solver, timings,
-                  cache, session, end_at, *, seed):
+                  cache, session, end_at, *, seed=0, rng=None, on_best=None, resume=False):
     best = initial
-    rng = Random(seed)
+    rng = Random(seed) if rng is None else rng
     vehicle_bases = {v.vehicle_id: v.base_id for v in problem.vehicles}
     active = []
     for allocation in allocations:
@@ -108,9 +109,11 @@ def _local_search(problem, bases, allocations, count, lower, initial, settings, 
             allocation.stop_reason = ("BELOW_RECOVERY_TARGET" if allocation.flow_upper < count
                                       else "INITIAL_WITNESS_MISSING")
             continue
-        allocation.local_stats.update(neighbors=0, duplicates=0, pruned_by_unchanged_routes=0,
-                                      evaluated=0, infeasible=0, improvements=0, perturbations=0)
-        active.append((allocation, _Walk(allocation.initial.refined.routes)))
+        for metric in ("neighbors", "duplicates", "pruned_by_unchanged_routes", "evaluated",
+                       "infeasible", "improvements", "perturbations"):
+            allocation.local_stats.setdefault(metric, 0)
+        start = allocation.best_searched if resume and allocation.best_searched else allocation.initial
+        active.append((allocation, _Walk(start.refined.routes)))
 
     stop = "NEIGHBORHOODS_EXHAUSTED"
     try:
@@ -152,11 +155,15 @@ def _local_search(problem, bases, allocations, count, lower, initial, settings, 
                         if improved is not None:
                             break
                 if improved is not None:
+                    if on_best is not None:
+                        check_search_budget(end_at)
                     stats["improvements"] += 1
                     if _plan_value(improved) > _plan_value(allocation.best_searched or allocation.initial):
                         allocation.best_searched = improved
                     if _plan_value(improved) > _plan_value(best):
                         best = improved
+                        if on_best is not None:
+                            on_best(best)
                     next_round.append((allocation, _Walk(improved.refined.routes)))
                     continue
 

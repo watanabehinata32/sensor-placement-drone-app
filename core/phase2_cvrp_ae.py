@@ -116,7 +116,7 @@ def _solve_in_worker(connection, solver, problem, bases):
     with connection:
         while True:
             try:
-                capacities, count, deadline, objective, solver_ms, end_at, direct_bounds = connection.recv()
+                capacities, count, deadline, objective, solver_ms, end_at, direct_bounds, scope = connection.recv()
             except EOFError:
                 return
             model_seconds = actual_ms = None
@@ -124,7 +124,7 @@ def _solve_in_worker(connection, solver, problem, bases):
                 start = perf_counter()
                 if direct_bounds is None:
                     model = build_deadline_model(problem, bases, capacities, count, deadline,
-                                                 objective=objective)
+                                                 objective=objective, scope=scope)
                 else:
                     lower, upper, delta = direct_bounds
                     model = build_direct_model(problem, bases, capacities, count, lower, upper, delta=delta)
@@ -164,13 +164,13 @@ class IsolatedAmplifySession:
         self._connection = parent
         self._process = process
 
-    def solve(self, capacities, count, deadline, objective, solver_ms, end_at, *, direct_bounds=None):
+    def solve(self, capacities, count, deadline, objective, solver_ms, end_at, *, direct_bounds=None, scope=None):
         if self._connection is None:
             self._start()
         remaining = end_at - perf_counter()
         if remaining < 0.001:
             raise TimeoutError
-        self._connection.send((capacities, count, deadline, objective, solver_ms, end_at, direct_bounds))
+        self._connection.send((capacities, count, deadline, objective, solver_ms, end_at, direct_bounds, scope))
         self.request_in_flight = True
         if not self._connection.poll(max(0, end_at - perf_counter())):
             raise TimeoutError

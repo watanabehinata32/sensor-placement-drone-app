@@ -19,7 +19,7 @@ from .phase2_cvrp import (
 )
 from .phase2_cvrp_ae import AmplifyDeadlineSolver, IsolatedAmplifySession
 from .phase2_cvrp_cache import CvrpDPCache, MIB
-from .phase2_cvrp_model import TIME_TOLERANCE, build_base_representatives, build_deadline_model
+from .phase2_cvrp_model import BaseRepresentatives, TIME_TOLERANCE, build_base_representatives, build_deadline_model
 from .phase2_initial import bottleneck_assignment
 from .phase2_maxflow import max_flow_assignment
 from .preprocess import EPS
@@ -325,7 +325,7 @@ def _plan_value(stages):
     return stages.refined.recovered, -stages.refined.recovery_min
 
 
-def _call_backend(solver, session, model, allocation, settings, timings, log, end_at, *, direct_bounds=None):
+def _call_backend(solver, session, model, allocation, settings, timings, log, end_at, *, direct_bounds=None, scope=None):
     started = perf_counter()
     remaining = end_at - started
     try:
@@ -338,7 +338,7 @@ def _call_backend(solver, session, model, allocation, settings, timings, log, en
             return _bounded_call(solver, model, ms, remaining)
         answer, error_type, worker_model, actual_ms, error_category = session.solve(
             allocation.capacities, model.recovery_count, model.deadline_min, settings.objective,
-            ms, end_at, direct_bounds=direct_bounds,
+            ms, end_at, direct_bounds=direct_bounds, scope=scope,
         )
         log.update(worker_model_seconds=worker_model, solver_limit_ms=actual_ms)
         if error_type is not None:
@@ -541,7 +541,21 @@ def solve_deadline_cvrp(problem: CvrpProblem, *, solver=None, settings=None) -> 
     return _solve_cvrp(problem, settings or SearchSettings(), solver=solver)
 
 
-def _solve_cvrp(problem, settings, *, solver=None, runner=None):
+@dataclass
+class PreparedCvrp:
+    bases: dict[str, BaseRepresentatives]
+    allocations: list[SpareAllocation]
+    initial: PlanStages
+    count: int
+    lower: float
+    capacity_bound: float
+    slot_bound: float | None
+    timings: dict[str, float]
+    cache: CvrpDPCache
+
+
+def prepare_cvrp(problem, settings):
+    """全方式に共通する代表地点、最大フロー、検証済み初期計画、下界。"""
     if len(problem.candidates) > 44:
         raise ValueError("評価仕様 v1.1 の通信断数は44基までです")
     started = perf_counter()
@@ -592,20 +606,29 @@ def _solve_cvrp(problem, settings, *, solver=None, runner=None):
     capacity_bound, slot_bound = _lower_bounds(problem, eligible, count)
     lower = max(capacity_bound, slot_bound or 0.0)
     timings["lower_bound"] = perf_counter() - t0
+    timings["dp_initial"] = timings["dp"]
+    return PreparedCvrp(bases, allocations, initial, count, lower, capacity_bound, slot_bound, timings, cache)
+
+
+def _solve_cvrp(problem, settings, *, solver=None, runner=None):
+    started = perf_counter()
+    prepared = prepare_cvrp(problem, settings)
+    bases, allocations = prepared.bases, prepared.allocations
+    initial, count, lower = prepared.initial, prepared.count, prepared.lower
+    timings, cache = prepared.timings, prepared.cache
     best, source, best_annealed = initial, "CLASSICAL_INITIAL", None
     if count == 0 or (best.refined.recovered == count and best.refined.recovery_min <= lower + TIME_TOLERANCE):
         reason = "PROVEN_BOUND_MET"
     elif solver is None and runner is None:
         reason = "CLASSICAL_ONLY" if initial.refined.recovered == count else "FLOW_UPPER_UNVERIFIED"
     else:
-        timings["dp_initial"] = timings["dp"]
         best, source, best_annealed, reason = _search(problem, bases, allocations, count, lower, initial,
                                                        settings, solver, timings, cache, runner=runner)
-    timings.setdefault("dp_initial", timings["dp"])
     timings["dp_search"] = timings["dp"] - timings["dp_initial"]
     for allocation in allocations:
         if allocation.stop_reason is None:
             allocation.stop_reason = "BELOW_RECOVERY_TARGET" if allocation.flow_upper < count else reason
     timings["total"] = perf_counter() - started
     return DeadlineSearchResult(best, initial, source, best_annealed, count, best.refined.recovered == count,
-                                lower, capacity_bound, slot_bound, tuple(allocations), reason, timings, cache.stats())
+                                lower, prepared.capacity_bound, prepared.slot_bound, tuple(allocations),
+                                reason, timings, cache.stats())
