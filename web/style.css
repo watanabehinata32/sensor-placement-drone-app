@@ -100,3 +100,30 @@ details.sub > summary { font-size: 13px; font-weight: bold; }
               text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
 .base-label span { font-weight: 400; font-size: 11px; margin-left: 4px; color: #666; }
 .warning { background: #fff4e6; border: 1px solid #f08c00; border-radius: 6px; padding: 6px 8px; color: #8a4b00; font-size: 13px; }
+
+/* 二段階目：評価ケース・最適化方式の選択・実行中の表示・結果の表・比較（2026-12-10 解法選択） */
+label.row-select { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0;
+                   font-weight: bold; }
+label.row-select select { flex: 1; max-width: 300px; font: inherit; padding: 3px; }
+label.row-select.inline { font-weight: normal; margin: 0; }
+label.row-select.inline select { max-width: 200px; }
+#method-box { border: 1px solid #b6ccf5; background: #f6f9ff; border-radius: 6px; padding: 6px 8px; margin: 8px 0; }
+.method-info { font-size: 12.5px; color: #333; line-height: 1.55; }
+.method-info .roles { margin-top: 3px; }
+.tag { display: inline-block; font-size: 11px; border-radius: 4px; padding: 0 5px; color: #fff; }
+.tag.classical { background: #1971c2; }
+.tag.anneal { background: #c2255c; }
+#method-params label.changed { color: #8a4b00; font-weight: bold; }
+#method-params select { font: inherit; }
+ul.notes { margin: 4px 0; padding-left: 18px; font-size: 12px; color: #444; }
+.progress { border: 1px solid #ddd; border-radius: 6px; padding: 6px 8px; margin: 6px 0; font-size: 12.5px; line-height: 1.6; }
+svg.trace { display: block; margin-top: 4px; }
+table.kv th { text-align: left; font-weight: normal; color: #555; width: 34%; vertical-align: top; }
+table.kv td { text-align: left; }
+.sub-note { color: #777; font-size: 11px; }
+.na { color: #888; font-style: italic; }
+table.assign td, table.assign th, table.runs td, table.runs th { white-space: nowrap; }
+table.assign td.left, table.assign th.left, table.runs td.left, table.runs th.left { text-align: left; white-space: normal; }
+.scroll-x { overflow-x: auto; }
+button.mini { padding: 1px 6px; font-size: 11px; margin-left: 2px; }
+.nowrap { white-space: nowrap; }

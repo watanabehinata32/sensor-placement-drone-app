@@ -20,7 +20,14 @@ const state = {
   damageSeed: 0,           // 震源から被害をつくるときの乱数の種（押すたびに変える）
   result: null,            // 二段階目の結果
   resultKey: '',           // 結果を出したときの条件（被害を変えたら「計算し直して」と出すため）
-  view: 'p1',              // いま見ている段: 'p1' 配置 / 'p2' 被害 / 'p3' 結果
+  view: 'p1',              // いま見ている段: 'p1' 配置 / 'p2' 被害 / 'p3' 結果 / 'p4' 比較
+  methods: null,           // /api/phase2/methods の答え（解法の一覧・パラメータの定義）
+  methodParams: {},        // 解法ごとに画面で変えたパラメータ {解法 id: {名前: 値}}
+  cases: {},               // 共通評価仕様の評価ケース {id: ケース}
+  caseId: null,            // いま選んでいる評価ケース（null は任意の条件）
+  job: null,               // 実行中の求解 {job_id, ...}
+  record: null,            // ③ に出している結果の記録（解法・条件・計算性能など）
+  runs: [],                // これまでの実行結果（④ の比較）
 };
 
 // 車ごとの色（結果の地図と時刻表）
@@ -33,9 +40,9 @@ const $ = (id) => document.getElementById(id);
 const toLatLng = (x, y) => [y, x];      // メートル座標 → Leaflet の [縦, 横]
 
 // サーバーの窓口を呼ぶ（body を渡すと POST、なければ GET）
-async function api(path, body) {
-  const options = body === undefined ? {} :
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+async function api(path, body, method) {
+  const options = body === undefined ? (method ? { method } : {}) :
+    { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
   const response = await fetch(path, options);
   const json = await response.json();
   if (!response.ok) throw new Error(json.detail || `エラー（${response.status}）`);
@@ -254,11 +261,12 @@ function redraw() {
 function setView(view) {
   state.view = view;
   if (view !== 'p3') pause();
+  if (view === 'p4') renderRuns();
   const showPlayer = view === 'p3' && !!state.result;
   $('player').hidden = !showPlayer;
   $('map-area').classList.toggle('with-player', showPlayer);   // 下端に操作パネルを出す分、地図を縮める
   map.invalidateSize();
-  for (const [id, v] of [['step1', 'p1'], ['step2', 'p2'], ['step3', 'p3']]) {
+  for (const [id, v] of [['step1', 'p1'], ['step2', 'p2'], ['step3', 'p3'], ['step4', 'p4']]) {
     $(id).classList.toggle('active', v === view);
     if (v === view) $(id).scrollIntoView({ behavior: 'smooth', block: 'start' });   // 見ている段を左の欄の上に出す
   }
@@ -476,6 +484,9 @@ let preprocessTimer = null;
 function onDamageChanged(draw = true) {
   if (draw) redraw();
   updateCounts();
+  if (state.cases && Object.keys(state.cases).length) checkCase();
+  updateMethodWarning();
+  if (state.view === 'p4') renderRuns();
   clearTimeout(preprocessTimer);
   preprocessTimer = setTimeout(async () => {     // 続けてクリックしたときは最後の 1 回だけ頼む
     if (!state.placement) return;
@@ -493,37 +504,141 @@ function updateCounts() {
     `通信断 ${state.down.size} 基（うちドローンで届かない ${unreachable} 基）・通行止め ${state.closed.size} 区間`;
 }
 
+function fleetValues() {
+  return { charge_min: +$('f-charge').value, flights_builtin: +$('f-builtin').value };
+}
+function endMode() { return document.querySelector('input[name=end-mode]:checked').value; }
+
 function phase2Request() {
+  const method = $('phase2-method').value;
   return {
     closed: [...state.closed], down: [...state.down], bases: bases(),
-    method: $('phase2-method').value,
-    end_mode: document.querySelector('input[name=end-mode]:checked').value,
-    charge_min: +$('f-charge').value, flights_builtin: +$('f-builtin').value,
-    penalty: +$('q-penalty').value, time_limit_ms: +$('q-time').value,
+    method, params: currentParams(method), case_id: state.caseId,
+    end_mode: endMode(), ...fleetValues(),
   };
 }
 
-// 二段階目を解く: 受付番号をもらい、1 秒ごとに進み具合を問い合わせる
-$('btn-p2-solve').onclick = () => runWithButton($('btn-p2-solve'), 'p2-status', 'QUBO を解いています…', async () => {
-  const request = phase2Request();
-  const key = damageKey();
-  const { job_id } = await api('/api/phase2/solve', request);
-  while (true) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    const job = await api(`/api/phase2/jobs/${job_id}`);
-    $('p2-status').textContent = `計算しています… ${job.stage}`;
-    if (job.status === 'error') throw new Error(job.error);
-    if (job.status === 'done') {
-      state.result = job.result;
-      state.result.endMode = request.end_mode;
-      state.resultKey = key;
-      anim.time = 0;
-      renderPhase3();
-      setView('p3');
-      break;
+// 二段階目を解く: 受付番号をもらい、1 秒ごとに進み具合を問い合わせる（中断もできる）
+$('btn-p2-solve').onclick = async () => {
+  const button = $('btn-p2-solve');
+  button.disabled = true;
+  $('p2-status').className = 'status';
+  $('p2-status').textContent = '受け付けています…';
+  try {
+    const request = phase2Request();
+    const key = damageKey();
+    const accepted = await api('/api/phase2/solve', request);
+    state.job = { ...accepted, key, endMode: request.end_mode, started: Date.now() };
+    $('p2-status').textContent = '';
+    $('p2-progress').hidden = false;
+    $('btn-p2-cancel').disabled = false;
+    while (true) {
+      const job = await api(`/api/phase2/jobs/${accepted.job_id}`);
+      renderProgress(job);
+      if (job.status !== 'running') { await onJobFinished(job); break; }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
+  } catch (error) {
+    $('p2-status').className = 'status error';
+    $('p2-status').textContent = error.message;
+  } finally {
+    button.disabled = false;
+    state.job = null;
   }
-});
+};
+
+$('btn-p2-cancel').onclick = async () => {
+  if (!state.job) return;
+  $('btn-p2-cancel').disabled = true;
+  $('p2-status').className = 'status';
+  $('p2-status').textContent = '中断しています（計算用プロセスを止めています）…';
+  try {
+    await api(`/api/phase2/jobs/${state.job.job_id}/cancel`, {});
+  } catch (error) {
+    $('p2-status').className = 'status error';
+    $('p2-status').textContent = `中断できませんでした: ${error.message}`;
+  }
+};
+
+const fmt = (x, digits = 2) => (typeof x === 'number' && Number.isFinite(x) ? x.toFixed(digits) : '—');
+
+// 実行中の表示: 処理段階・経過時間・AE の呼び出し・現時点の最良解・推移（取得できたものだけ）
+function renderProgress(job) {
+  const method = methodById(job.method);
+  const ae = job.ae || {};
+  const lines = [`<div><b>${method ? method.label : job.method}</b>（${{ running: '実行中', done: '完了',
+    cancelled: '中断', error: 'エラー' }[job.status] || job.status}）</div>`,
+    `<div>処理段階: ${escapeHtml(job.stage || '—')}</div>`, `<div>経過時間: ${fmt(job.elapsed, 1)} 秒</div>`];
+  if (method && method.uses_ae) {
+    const flight = ae.in_flight ? `・投入中 1 件（投入から ${fmt(job.elapsed - (ae.in_flight_since ?? job.elapsed), 1)} 秒・上限 ${ae.solver_ms ?? '—'} ms）` : '';
+    lines.push(`<div>アニーリング呼び出し: 投入 ${ae.calls ?? 0} 回・応答 ${ae.replies ?? 0} 回${ae.errors ? `・失敗 ${ae.errors} 回` : ''}${flight}</div>`);
+  } else {
+    lines.push('<div>アニーリング呼び出し: なし（この方式は AE を使いません）</div>');
+  }
+  const label = method && method.id === 'enumeration'
+    ? '現時点の最良解（ルート選択の決まりを満たす解。独立検証は終了時）' : '現時点の検証済み最良解';
+  lines.push(job.best
+    ? `<div>${label}: 回復 ${job.best.recovered} 基・最後の${endModeLabel(state.job?.endMode)} ${fmt(job.best.recovery_min)} 分（${fmt(job.best.t, 1)} 秒時点）</div>`
+    : `<div>${label}: まだありません</div>`);
+  if (job.bounds) {
+    lines.push(`<div>最大回復数の上界（最大フロー）: ${job.bounds.max_recoverable} 基・証明済み下界: ${fmt(job.bounds.lower_bound_min)} 分</div>`);
+  }
+  $('progress-text').innerHTML = lines.join('');
+  $('progress-chart').innerHTML = traceSvg(job.trace || [], job.elapsed);
+}
+function endModeLabel(mode) { return mode === 'return' ? '終了（帰着）' : '回復'; }
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+// 最終回復時刻の推移（階段状の折れ線）。点は検証済み最良解が更新された時刻
+function traceSvg(trace, until) {
+  const points = trace.filter((p) => typeof p.recovery_min === 'number');
+  if (!points.length) return '';
+  const w = 420, h = 90, pad = 28;
+  const tMax = Math.max(until || 0, ...points.map((p) => p.t), 1);
+  const vals = points.map((p) => p.recovery_min);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo < 1) { lo -= 0.5; hi += 0.5; }
+  const x = (t) => pad + (w - pad - 6) * (t / tMax);
+  const y = (v) => 6 + (h - 24) * (1 - (v - lo) / (hi - lo));
+  let d = `M${x(points[0].t)},${y(points[0].recovery_min)}`;
+  for (let i = 1; i < points.length; i++) d += ` H${x(points[i].t)} V${y(points[i].recovery_min)}`;
+  d += ` H${x(tMax)}`;
+  const dots = points.map((p) => `<circle cx="${x(p.t)}" cy="${y(p.recovery_min)}" r="2.2" fill="${(p.source || '').startsWith('AE') ? '#c2255c' : '#1971c2'}"><title>${fmt(p.t, 1)} 秒: ${fmt(p.recovery_min)} 分${p.source ? '（' + p.source + '）' : ''}</title></circle>`).join('');
+  return `<svg class="trace" width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="最終回復時刻の推移">
+    <text x="2" y="12" font-size="10" fill="#666">${fmt(hi, 1)}分</text><text x="2" y="${h - 14}" font-size="10" fill="#666">${fmt(lo, 1)}分</text>
+    <text x="${w - 6}" y="${h - 2}" font-size="10" fill="#666" text-anchor="end">${fmt(tMax, 0)} 秒</text>
+    <line x1="${pad}" y1="${h - 18}" x2="${w - 6}" y2="${h - 18}" stroke="#ddd"/>
+    <path d="${d}" fill="none" stroke="#1971c2" stroke-width="1.6"/>${dots}</svg>
+    <div class="hint" style="font-size:11px;margin:0">最終回復時刻の推移（<span style="color:#1971c2">●</span> 古典・初期 <span style="color:#c2255c">●</span> AE 由来。実行中は更新の時刻だけ）</div>`;
+}
+
+async function onJobFinished(job) {
+  $('btn-p2-cancel').disabled = true;
+  if (job.status === 'error' && !job.result) {
+    $('p2-status').className = 'status error';
+    $('p2-status').textContent = `計算に失敗しました: ${job.error}`;
+  } else {
+    $('p2-status').className = 'status';
+    $('p2-status').textContent = job.status === 'cancelled' ? '中断しました（結果は ③ に表示）' : '';
+  }
+  if (job.record) {
+    showRecord(job.record, job.result, state.job?.key ?? damageKey());
+  }
+  await loadRuns();
+}
+
+function showRecord(record, view, key) {
+  state.record = record;
+  state.result = view ? { ...view } : null;
+  if (state.result) state.result.endMode = record.conditions?.end_mode || 'recovery';
+  state.resultKey = key;
+  anim.time = 0;
+  renderPhase3();
+  setView('p3');
+}
 
 // ============================================================
 // ③ 結果
@@ -805,68 +920,144 @@ function timetableHtml(result) {
         <td>${e.where}${e.note ? '（' + e.note + '）' : ''}</td></tr>`).join('')}</table></details>`).join('');
 }
 
-function renderPhase3() {
-  const r = state.result;
-  const notes = [`ソルバー: ${r.solver}・計算 ${r.seconds} 秒`];
-  const hybrid = r.steps.hybrid;
-  if (hybrid) {
-    notes.push(`候補飛行 ${hybrid.flight_candidates} 本・割当の試行 ${hybrid.iterations} 回・除外した割当パターン ${hybrid.cuts} 件`);
-    const stopMessages = {
-      ITERATION_LIMIT: '試行回数の上限に達しました',
-      TIME_LIMIT: '探索時間の上限に達しました',
-      NO_ASSIGNMENT_IN_MODEL: '候補集合の割当条件を満たせませんでした',
-      NO_TARGETS: '回復対象がありません',
-      ANNEALER_ERROR: '割当の再計算に失敗したため、確認済みの計画を表示します',
-    };
-    if (stopMessages[hybrid.stop_reason]) notes.push(stopMessages[hybrid.stop_reason]);
-    if (!hybrid.has_solution) notes.push('条件を満たす計画は得られませんでした');
-    // 最適性の証明状態（証明できていないときは、そのことをはっきり出す）
-    // v0.3：「全体の最適」は回復数の最大と回復時刻の最短の両方が証明できたときだけ。厳密と許容誤差内は分けて出す
-    if (hybrid.optimality === 'PROVEN') {
-      notes.push('回復数が最大で、その回復数での最短であることを証明できました（厳密）');
-    } else if (hybrid.optimality === 'PROVEN_WITHIN_TOLERANCE') {
-      notes.push(`回復数が最大で、その回復数での最短との差が ${hybrid.optimality_tolerance_min} 分以内であることを証明できました`
-                 + `（差 ${hybrid.optimality_gap_min} 分）`);
-    } else if (hybrid.optimality === 'NOT_PROVEN') {
-      const lb = hybrid.lower_bound_proven;
-      notes.push('最適性は未証明です（制限時間内に見つけた、検証済みの最良の計画）'
-                 + (lb != null ? `・証明済みの下界 ${lb} 分` : ''));
-      if (hybrid.time_optimality === 'PROVEN_EXACT' || hybrid.time_optimality === 'PROVEN_WITHIN_TOLERANCE') {
-        notes.push('この回復数の中では最短（または許容誤差以内）と証明できていますが、回復数が最大かは未証明です');
-      }
-    }
-    if (hybrid.has_solution && !hybrid.max_recovered_proven) {
-      notes.push(`回復数が最大であることは未証明です（最大フローによる上界 ${hybrid.max_recovered_by_flow} 基）`);
-    }
-  } else {
-    const step2 = r.steps.step2;
-    if (step2.used) {
-      notes.push(`② 飛行の候補 ${step2.candidates} 本 → 選んだ飛行 ${step2.chosen} 本（離陸地点 ${step2.launch_points} か所）`);
-    } else {
-      notes.push(`② は飛ばしました（飛行の候補 ${step2.candidates} 本・離陸地点 ${step2.launch_points} か所を全部 ③ で使用）`);
-    }
-    notes.push(`④ ルートの候補 ${r.steps.step4.n_routes} 本（変数 ${r.steps.step4.n_variables} 個）`);
+// 数値か、出せない理由（{na: '計測対象外'} など）を表示する。出せない項目を 0 にしない
+function valueOrNa(value, unit = '', digits = 2) {
+  if (value && typeof value === 'object' && 'na' in value) return `<span class="na">${escapeHtml(value.na)}</span>`;
+  if (value === null || value === undefined) return '<span class="na">未計測</span>';
+  if (typeof value === 'number') return `${Number.isInteger(value) && !unit.includes('秒') && !unit.includes('分') ? value : value.toFixed(digits)}${unit ? ' ' + unit : ''}`;
+  return escapeHtml(value);
+}
+function rowsHtml(rows) {
+  return `<table class="kv">${rows.filter(Boolean).map(([k, v, note]) =>
+    `<tr><th>${k}</th><td>${v}${note ? `<div class="sub-note">${note}</div>` : ''}</td></tr>`).join('')}</table>`;
+}
+
+const STOP_REASONS = {
+  WALL_TIME_LIMIT: '全体探索時間に達した', PROVEN_BOUND_MET: '証明済み下界に到達（最適）',
+  DEADLINE_LIMIT: '締切探索の最大回数に達した', REPRESENTATIVE_SEARCH_EXHAUSTED: '締切の探索範囲を使い切った',
+  BACKEND_ERROR: 'AE の呼び出しに失敗が続いた', NEIGHBORHOODS_EXHAUSTED: '近傍を使い切った',
+  NO_REPRESENTATIVE_SUBPROBLEM: '部分問題の候補がない', FLOW_UPPER_UNVERIFIED: '最大フローの上界を満たす計画がない',
+  CLASSICAL_ONLY: '古典計算のみ', ITERATION_LIMIT: '試行回数の上限', TIME_LIMIT: '探索時間の上限',
+  NO_ASSIGNMENT_IN_MODEL: '割当条件を満たせない', ANNEALER_ERROR: 'AE の求解に失敗', MAX_FLOW: '段1の計画のまま',
+  NO_NEW_CUT: '新しいカットがなく終了',
+};
+
+function basicResultHtml(rec) {
+  const s = rec.summary, perf = rec.perf || {};
+  const caseText = rec.case ? `${rec.case.label}（評価仕様 ${rec.evaluation_version}）` : '任意の条件';
+  const maxRec = s.max_recoverable !== null && s.max_recoverable !== undefined
+    ? `${s.max_recoverable} 基（${s.max_recoverable_proven ? '最大と証明済み' : '上界。到達は未証明'}）`
+    : `<span class="na">${escapeHtml(s.max_recoverable_na || '計測対象外')}</span>`;
+  const lower = s.lower_bound_min !== null && s.lower_bound_min !== undefined
+    ? `${fmt(s.lower_bound_min)} 分` : `<span class="na">${escapeHtml(s.lower_bound_na || '算出対象外')}</span>`;
+  const gap = s.gap_min !== null && s.gap_min !== undefined
+    ? `${fmt(s.gap_min)} 分（相対 ${(100 * s.gap_min / Math.max(s.lower_bound_min, 1e-9)).toFixed(1)}%。最適値との誤差ではない）`
+    : `<span class="na">${escapeHtml(s.gap_note || '算出対象外')}</span>`;
+  return rowsHtml([
+    ['使用した解法', `${escapeHtml(rec.method_label)}`, escapeHtml(rec.method_version)],
+    ['評価ケース', escapeHtml(caseText)],
+    ['通信断センサー数', `${s.comm_down} 基${s.unreachable ? `（うちドローンで届かない ${s.unreachable} 基）` : ''}`],
+    ['最大回復可能数', maxRec, s.max_recoverable_note ? escapeHtml(s.max_recoverable_note) : ''],
+    ['実際の回復数', s.recovered === null ? '<span class="na">計画なし</span>' : `${s.recovered} 基`],
+    ['最終回復時刻', s.recovery_min === null ? '<span class="na">計画なし</span>' : `<b>${fmt(s.recovery_min)} 分</b>`,
+     s.return_min !== null ? `全車帰着（参考）${fmt(s.return_min)} 分` : ''],
+    ['理論下界', lower, s.lower_bound_kind ? escapeHtml(s.lower_bound_kind) : (s.search_lower_min != null
+      ? `探索上の暫定下限 ${fmt(s.search_lower_min)} 分（証明ではないので理論下界には使わない）` : '')],
+    ['理論下界との差', gap],
+    ['制約違反数', `<span class="${s.violations ? 'ng' : 'ok'}">${s.violations} 件</span>`,
+     '独立検証器（サーバー本体で再検証）による'],
+    ['解の出所', s.source ? escapeHtml(s.source.label) : '—'],
+    s.initial ? ['初期解', `${fmt(s.initial.recovery_min)} 分`, escapeHtml(s.initial.label)] : null,
+    s.checkpoint ? ['チェックポイント', `${fmt(s.checkpoint.recovery_min)} 分`, escapeHtml(s.checkpoint.label)] : null,
+    s.stop_reason ? ['停止理由', escapeHtml(STOP_REASONS[s.stop_reason] || s.stop_reason), escapeHtml(s.stop_reason)] : null,
+    s.spares && s.spares.length ? ['予備バッテリー', `${s.spares.join('、')} に 1 個`] : ['予備バッテリー', '積まない'],
+  ]);
+}
+
+function performanceHtml(rec) {
+  const p = rec.perf || {};
+  const method = methodById(rec.method_id);
+  const ae = rec.uses_ae;
+  const replies = ae && typeof p.anneal_calls === 'number'
+    ? `（応答 ${p.anneal_replies ?? '—'} 回${p.anneal_valid_replies != null ? `・有効解を含む ${p.anneal_valid_replies} 回` : ''}${p.backend_errors ? `・失敗 ${p.backend_errors} 回` : ''}）` : '';
+  const rows = [
+    ['全体計算時間', valueOrNa(p.total_wall, '秒'), '計算用プロセスでの壁時計（前処理から探索終了まで）。並行実行の時間は加算しない'],
+    ['古典前処理時間', valueOrNa(p.classical_preprocessing, '秒'),
+     (typeof p.preprocessing === 'number' ? `前処理 ${fmt(p.preprocessing)} 秒` : '') +
+     (typeof p.classical_setup === 'number' ? `・初期計画など ${fmt(p.classical_setup)} 秒` : '')],
+    p.warmup && typeof p.warmup === 'number' ? ['初回古典局所探索', valueOrNa(p.warmup, '秒'), '全体探索時間に含む'] : null,
+    ['アニーリング呼び出し回数', ae ? `${valueOrNa(p.anneal_calls, '回')}${replies}` : '<span class="na">計測対象外（AE を使わない）</span>'],
+    ['アニーリング実行時間', valueOrNa(p.anneal_execution, '秒'), 'Amplify が返した実行時間の合計'],
+    ['API待ち時間', valueOrNa(p.api_wait, '秒'), typeof p.queue === 'number' ? `AE 実行を含む壁時計。うち待ち行列 ${fmt(p.queue)} 秒` : 'AE 実行を含む壁時計'],
+    ['DP処理時間', valueOrNa(p.dp, '秒'), typeof p.dp_search === 'number' ? `うち探索中 ${fmt(p.dp_search)} 秒` : ''],
+    ['決定変数数', valueOrNa(p.variables), p.variables_note ? escapeHtml(p.variables_note) : ''],
+    ['制約数', valueOrNa(p.constraints), p.constraints_note ? escapeHtml(p.constraints_note) : '1 回の呼び出しでの最大値'],
+    ['初期解からの改善量', rec.summary.improvement_min != null ? `${fmt(rec.summary.improvement_min)} 分` : '<span class="na">算出対象外</span>'],
+    ['AEによる改善回数', ae ? valueOrNa(p.ae_improvements, '回') : '<span class="na">計測対象外（AE を使わない）</span>',
+     ae ? 'AE の応答から作った計画が、その時点の最良を更新した回数' : ''],
+  ];
+  if (method && method.supports && method.supports.overlap) {
+    rows.push(['古典探索とAEの重複時間', valueOrNa(p.overlap, '秒'),
+      `AE の求解区間と古典近傍探索の区間の重なり。古典稼働 ${fmt(p.classical_active)} 秒・AE 待ち ${fmt(typeof p.api_wait === 'number' ? p.api_wait : null)} 秒は同じ壁時計の上で重なっており、合計しても全体時間にはならない`]);
   }
-  // 回収できなかったセンサー（QUBO の答えのまま。あとから付け足すことはしない）
-  const missingWarning = r.missing.length ? `<p class="warning">⚠ 未回収 ${r.missing.length} 基：${r.missing.join('、')}</p>` : '';
-  // 決まりを守れていない所（罰則が効いていない印）
-  const violationWarning = r.violations.length ? `<p class="warning">⚠ 決まりを守れていない所があります：<br>
-    ${r.violations.join('<br>')}<br>詳しい設定で「罰則の強さ」や「Amplify の制限時間」を上げて、もう一度計算してください。</p>` : '';
-  const main = r.endMode === 'return' ? '全車帰着' : '最後の回復';
-  $('p3-result').innerHTML = `
-    <div id="stale-note" class="note"></div>
-    ${missingWarning}${violationWarning}
+  if (p.note) rows.push(['注', escapeHtml(p.note)]);
+  return rowsHtml(rows);
+}
+
+function assignmentHtml(result) {
+  const rows = result.vehicles.map((v, k) => `<tr><td style="color:${VEHICLE_COLORS[k % VEHICLE_COLORS.length]}">${v.name}</td>
+    <td>${v.spare ? '🔋 予備' : ''}</td><td>${v.flights.length} / ${v.flight_capacity}</td>
+    <td class="left">${v.flights.map((f) => f.sensors.join('・')).join(' → ') || '—'}</td>
+    <td>${v.flights.length ? fmt(v.end_recovery, 1) : '—'}</td><td>${v.flights.length ? fmt(v.end_return, 1) : '—'}</td></tr>`).join('');
+  return `<table class="assign"><tr><th>車両</th><th>予備</th><th>飛行/上限</th><th class="left">担当センサー（巡回順）</th>
+    <th>最後の回復</th><th>帰着</th></tr>${rows}</table>`;
+}
+
+function renderPhase3() {
+  const rec = state.record;
+  const r = state.result;
+  if (!rec) { $('p3-result').innerHTML = '<p class="hint">② で「ドローンの巡回を計算」を押すと、ここに結果が出ます。</p>'; return; }
+  const s = rec.summary;
+  const method = methodById(rec.method_id);
+  const banners = [];
+  if (rec.status === 'cancelled') {
+    banners.push(`<p class="warning">■ ${fmt(s.cancel?.at_seconds, 1)} 秒で中断しました。${escapeHtml(s.retained_note || '')}<br>
+      ローカルの待機: ${escapeHtml(s.cancel?.local_wait || '')}<br>リモートのジョブ: ${escapeHtml(s.cancel?.remote_job || '')}</p>`);
+  }
+  if (rec.status === 'error') banners.push(`<p class="warning">⚠ 計算に失敗しました: ${escapeHtml(s.error || '')}<br>${escapeHtml(s.retained_note || '')}</p>`);
+  if (s.ae_failure) banners.push(`<p class="warning">⚠ AE: ${escapeHtml(s.ae_failure)}</p>`);
+  if (rec.uses_ae && s.source && s.source.annealing === false && rec.status === 'done') {
+    banners.push(`<p class="warning">この計画は古典計算による解です（${escapeHtml(s.source.label)}）。アニーリングによる求解・改善の成功ではありません。</p>`);
+  }
+  if (s.worker_check && !s.worker_check.consistent) {
+    banners.push(`<p class="warning">⚠ 計算用プロセスの値とサーバー本体の再検証の値が一致しません: ${escapeHtml(s.worker_check.mismatches.join('、'))}</p>`);
+  }
+  const missingWarning = r && r.missing.length ? `<p class="warning">⚠ 未回収 ${r.missing.length} 基：${r.missing.join('、')}</p>` : '';
+  const violationWarning = s.violation_list && s.violation_list.length ? `<p class="warning">⚠ 制約違反（独立検証）：<br>
+    ${s.violation_list.map(escapeHtml).join('<br>')}</p>` : '';
+  const notes = method ? `<details><summary>この方式の問題設定・対応できる制約（他の方式との違い）</summary>
+    <ul class="notes">${method.problem_notes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>
+    <p class="hint">パラメータ: ${escapeHtml(JSON.stringify(rec.params))}<br>実装: ${escapeHtml(rec.implementation?.branch || '')}
+      ${escapeHtml((rec.implementation?.commit || '').slice(0, 7))}${rec.implementation?.dirty ? '（未コミットの変更あり）' : ''}・記録 ${escapeHtml(rec.run_id)}</p></details>` : '';
+  const plan = r ? `
     <div class="metrics">
-      <div class="metric"><div class="value">${r.makespan_recovery.toFixed(1)} 分</div>
-        <div class="label">最後のセンサーの回復${main === '最後の回復' ? '（目的）' : ''}</div></div>
-      <div class="metric"><div class="value">${r.makespan_return.toFixed(1)} 分</div>
-        <div class="label">全車が拠点に帰着${main === '全車帰着' ? '（目的）' : ''}</div></div>
+      <div class="metric"><div class="value">${fmt(r.makespan_recovery, 1)} 分</div>
+        <div class="label">最後のセンサーの回復${r.endMode === 'return' ? '' : '（目的）'}</div></div>
+      <div class="metric"><div class="value">${fmt(r.makespan_return, 1)} 分</div>
+        <div class="label">全車が拠点に帰着${r.endMode === 'return' ? '（目的）' : '（参考）'}</div></div>
       <div class="metric"><div class="value">${Object.keys(r.recover_time).length} / ${r.targets.length}</div>
         <div class="label">回復したセンサー</div></div>
     </div>
     ${r.unreachable.length ? `<p class="note">ドローンで届かない（対応不能）: ${r.unreachable.join('、')}</p>` : ''}
-    <p class="hint">${notes.join('<br>')}</p>
-    <h3>車ごとの時刻表</h3>${ganttHtml(r)}${timetableHtml(r)}`;
+    <h3>車両ごとの担当・巡回順序・予備バッテリー</h3>${assignmentHtml(r)}
+    <h3>車ごとの時刻表</h3>${ganttHtml(r)}${timetableHtml(r)}` : '<p class="hint">表示できる計画はありません。</p>';
+  $('p3-result').innerHTML = `
+    <div id="stale-note" class="note"></div>
+    ${banners.join('')}${missingWarning}${violationWarning}
+    <h3>基本結果</h3>${basicResultHtml(rec)}
+    <h3>計算性能</h3>${performanceHtml(rec)}
+    ${(rec.trace || []).length ? `<h3>最終回復時刻の推移</h3>${traceSvg(rec.trace, rec.perf?.total_wall)}` : ''}
+    <h3>回復計画</h3>${plan}${notes}`;
   $('btn-back-p2').hidden = false;
   renderStaleNote();
 }
@@ -878,6 +1069,237 @@ function renderStaleNote() {
     ? '※ 結果を出したあとに被害か車の台数が変わりました。② でもう一度計算してください。' : '';
 }
 $('btn-back-p2').onclick = () => setView('p2');
+
+// ============================================================
+// 最適化方式（解法）の選択と詳細パラメータ
+// ============================================================
+// 一覧・既定値・説明はサーバーの /api/phase2/methods（server/methods.py）から作る。新しい解法を足しても、ここは変えなくてよい
+function methodById(id) { return state.methods?.methods.find((m) => m.id === id) || null; }
+
+function currentParams(methodId) {
+  const method = methodById(methodId);
+  if (!method) return {};
+  return { ...method.defaults, ...(state.methodParams[methodId] || {}) };
+}
+
+function renderMethodOptions() {
+  const select = $('phase2-method');
+  select.innerHTML = state.methods.methods.map((m) => `<option value="${m.id}">${escapeHtml(m.label)}</option>`).join('');
+  select.value = localStorage.getItem('phase2-method') && methodById(localStorage.getItem('phase2-method'))
+    ? localStorage.getItem('phase2-method') : state.methods.methods[0].id;
+  select.onchange = () => { localStorage.setItem('phase2-method', select.value); renderMethod(); };
+  renderMethod();
+}
+
+function renderMethod() {
+  const method = methodById($('phase2-method').value);
+  if (!method) return;
+  $('method-info').innerHTML = `<div>${escapeHtml(method.summary)}</div>
+    <div class="roles"><span class="tag classical">古典計算</span> ${escapeHtml(method.roles.classical)}</div>
+    <div class="roles"><span class="tag anneal">アニーリング</span> ${escapeHtml(method.roles.annealing)}</div>
+    <details class="sub"><summary>問題設定・対応できる制約（他の方式との違い）</summary>
+      <ul class="notes">${method.problem_notes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>
+      <div class="hint" style="font-size:12px">版: ${escapeHtml(method.version)}<br>既定値の出典: ${escapeHtml(method.default_source)}<br>
+      ソースコード: ${method.sources.map(escapeHtml).join('、')}</div></details>`;
+  // 選んだ方式に関係するパラメータだけを出す
+  const values = currentParams(method.id);
+  const defs = state.methods.params;
+  $('method-params').innerHTML = method.params.map((name) => {
+    const d = defs[name];
+    const unit = d.unit ? `（${d.unit}）` : '';
+    const changed = values[name] !== method.defaults[name] ? ' class="changed"' : '';
+    const input = d.type === 'choice'
+      ? `<select data-param="${name}">${d.choices.map((c) => `<option value="${c}"${c === values[name] ? ' selected' : ''}>${c}</option>`).join('')}</select>`
+      : `<input type="number" data-param="${name}" value="${values[name]}" min="${d.min}" max="${d.max}" step="${d.step}">`;
+    return `<label title="${escapeHtml(d.help)}"${changed}>${escapeHtml(d.label)}${unit}${input}</label>`;
+  }).join('') + (method.supports.time_budget ? '' : '<p class="hint" style="font-size:12px">この方式には全体の時間上限がありません（締切の二分探索が収束するまで。中断はできます）。</p>')
+    + (method.supports.seed ? '' : '<p class="hint" style="font-size:12px">この方式に乱数シードの設定はありません（AE にシードは渡せません）。</p>');
+  $('method-params').querySelectorAll('[data-param]').forEach((el) => {
+    el.onchange = () => {
+      const name = el.dataset.param;
+      const d = defs[name];
+      const value = d.type === 'float' ? parseFloat(el.value) : parseInt(el.value, 10);
+      state.methodParams[method.id] = { ...(state.methodParams[method.id] || {}), [name]: value };
+      if (value === method.defaults[name]) delete state.methodParams[method.id][name];
+      el.parentElement.classList.toggle('changed', value !== method.defaults[name]);
+    };
+  });
+  updateMethodWarning();
+}
+$('btn-params-reset').onclick = () => { delete state.methodParams[$('phase2-method').value]; renderMethod(); };
+
+// 選んだ方式で今の条件を解けるかを、実行の前に知らせる（最終判断はサーバー）
+function updateMethodWarning() {
+  const method = methodById($('phase2-method')?.value);
+  if (!method) return;
+  const messages = [];
+  if (method.uses_ae && !state.methods.ae_available) messages.push('Amplify のトークンが設定されていないため、この方式は実行できません');
+  if (!method.supports.end_mode_return && endMode() === 'return') messages.push('この方式は「最後の回復時刻」だけを目的にできます（詳しい設定の「終了時刻の定義」を戻してください）');
+  if (method.supports.max_down && state.down.size > method.supports.max_down) messages.push(`この方式は通信断 ${method.supports.max_down} 基まで（今は ${state.down.size} 基）`);
+  if (!method.supports.spare_battery) messages.push('この方式は予備バッテリーを扱いません（評価仕様の「予備 1 個」とは条件が異なります）');
+  $('method-warning').hidden = !messages.length;
+  $('method-warning').innerHTML = messages.map(escapeHtml).join('<br>');
+}
+
+// ============================================================
+// 共通評価仕様 v1.1 の評価ケース
+// ============================================================
+function renderCaseOptions() {
+  const select = $('eval-case');
+  select.innerHTML = '<option value="custom">任意の条件（地図で設定）</option>' +
+    Object.values(state.cases).map((c) => `<option value="${c.id}">${escapeHtml(c.label)}</option>`).join('');
+  select.onchange = () => selectCase(select.value);
+}
+
+async function selectCase(id) {
+  if (id === 'custom') { state.caseId = null; renderCaseNote(); return; }
+  const c = state.cases[id];
+  // 評価ケースは Phase 1 の厳密解の配置（80 基・総コスト 6,240）に固定する
+  if (!isExactPlacement()) await loadExact();
+  remember();
+  state.closed = new Set(c.closed);
+  state.down = new Set(c.down);
+  for (const b of c.bases) { const input = $(`base-${b.base_id}`); if (input) input.value = b.vehicles; }
+  $('f-charge').value = c.fleet.charge_min;
+  $('f-builtin').value = c.fleet.flights_builtin;
+  document.querySelector('input[name=end-mode][value=recovery]').checked = true;
+  state.epicenter = null;
+  state.caseId = id;
+  onDamageChanged();
+  renderCaseNote();
+}
+
+function isExactPlacement() {
+  const p = state.placement;
+  const ids = new Set(Object.values(state.cases)[0]?.placement_ids || []);
+  return !!p && p.total_cost === 6240 && p.placed.length === ids.size && p.placed.every((x) => ids.has(x.id))
+    && (p.source || '').startsWith('厳密解');
+}
+
+// 評価ケースから条件が変わっていたら、任意の条件として扱う（黙って評価ケースとして記録しない）
+function caseStillMatches() {
+  const c = state.cases[state.caseId];
+  if (!c) return false;
+  const same = (a, b) => a.size === b.length && b.every((x) => a.has(x));
+  const fleet = fleetValues();
+  return same(state.down, c.down) && same(state.closed, c.closed) && isExactPlacement()
+    && c.bases.every((b) => +($(`base-${b.base_id}`)?.value ?? -1) === b.vehicles)
+    && fleet.charge_min === c.fleet.charge_min && fleet.flights_builtin === c.fleet.flights_builtin
+    && endMode() === 'recovery';
+}
+
+function checkCase() {
+  if (state.caseId && !caseStillMatches()) {
+    state.caseId = null;
+    $('eval-case').value = 'custom';
+    renderCaseNote('評価ケースから条件が変わったため、任意の条件として扱います。');
+    return;
+  }
+  renderCaseNote();
+}
+
+function renderCaseNote(extra) {
+  const c = state.cases[state.caseId];
+  $('eval-case-note').innerHTML = (extra ? `<span class="note">${escapeHtml(extra)}</span><br>` : '') + (c
+    ? `共通評価仕様 ${c.evaluation_version}・実験${c.experiment}：Phase 1 厳密解の配置（80 基・総コスト ${c.placement_total_cost.toLocaleString()}）、`
+      + `通信断 ${c.down.length} 基・通行止め ${c.closed.length} 区間、車両 ${c.bases.map((b) => `${b.base_id} ${b.vehicles}台`).join('・')}、`
+      + `充電 ${c.fleet.charge_min} 分・内蔵 ${c.fleet.flights_builtin} 飛行・予備 ${c.fleet.spare_total} 個（+${c.fleet.flights_per_spare} 飛行）`
+      + (c.maximum_recoverable ? `、最大回復数 ${c.maximum_recoverable}（仕様 §5）` : '') + '。地図で被害を変えると任意の条件になります。'
+    : '');
+}
+
+// ============================================================
+// ④ 実行結果の比較
+// ============================================================
+async function loadRuns() {
+  try {
+    state.runs = (await api('/api/phase2/runs')).runs;
+  } catch (error) { state.runs = []; }
+  renderRuns();
+}
+
+function sameConditions(c) {
+  if (!c) return false;
+  const same = (a, b) => a.size === b.length && b.every((x) => a.has(x));
+  const fleet = fleetValues();
+  return same(state.down, c.down) && same(state.closed, c.closed) && c.end_mode === endMode()
+    && c.fleet.charge_min === fleet.charge_min && c.fleet.flights_builtin === fleet.flights_builtin
+    && c.bases.every((b) => +($(`base-${b.base_id}`)?.value ?? -1) === b.vehicles);
+}
+
+function visibleRuns() {
+  const all = [...state.runs].reverse();
+  return $('runs-filter').value === 'all' ? all : all.filter((r) => sameConditions(r.conditions));
+}
+
+function renderRuns() {
+  const runs = visibleRuns();
+  if (!runs.length) {
+    $('runs-table').innerHTML = `<p class="hint">${state.runs.length ? '今の条件と同じ結果はまだありません（「すべての結果」で全件）' : 'まだ結果はありません'}。</p>`;
+    return;
+  }
+  // 同じ条件の中で、回復数が最多 → 最後の回復時刻が最短の結果に ★（回復数が違う結果を時刻だけで比べない）
+  const bestOf = {};
+  for (const r of runs) {
+    const s = r.summary;
+    if (s.recovered == null || s.violations) continue;
+    const b = bestOf[r.condition_key];
+    if (!b || s.recovered > b.recovered || (s.recovered === b.recovered && s.recovery_min < b.recovery_min - 1e-6)) {
+      bestOf[r.condition_key] = { recovered: s.recovered, recovery_min: s.recovery_min, id: r.run_id };
+    }
+  }
+  const num = (v, unit, digits = 2) => (typeof v === 'number' ? `${Number.isInteger(v) ? v : v.toFixed(digits)}${unit}` : '<span class="na">—</span>');
+  const status = { done: '完了', cancelled: '中断', error: 'エラー' };
+  $('runs-table').innerHTML = `<table class="runs"><tr><th></th><th class="left">条件</th><th class="left">解法</th>
+    <th>回復</th><th>最終回復</th><th>全体時間</th><th>変数</th><th>違反</th><th>状態</th><th></th></tr>
+    ${runs.map((r) => {
+      const s = r.summary, p = r.perf || {};
+      const star = bestOf[r.condition_key]?.id === r.run_id ? '★ ' : '';
+      const cond = r.case ? `評価:${r.case.id}` : `任意 ${r.condition_key.slice(0, 6)}`;
+      return `<tr data-run="${r.run_id}"><td><input type="checkbox" class="run-check" value="${r.run_id}"></td>
+        <td class="left" title="${escapeHtml(r.run_id)}">${escapeHtml(cond)}</td>
+        <td class="left" title="${escapeHtml(JSON.stringify(r.params))}">${escapeHtml(r.method_label)}${s.source && r.uses_ae && s.source.annealing === false ? ' <span class="na">(古典解)</span>' : ''}</td>
+        <td>${s.recovered ?? '—'}${s.max_recoverable != null ? '/' + s.max_recoverable : ''}</td>
+        <td>${star}${num(s.recovery_min, '')}</td><td>${num(p.total_wall, 's', 1)}</td>
+        <td>${num(p.variables, '')}</td><td class="${s.violations ? 'ng' : ''}">${s.violations}</td>
+        <td>${status[r.status] || r.status}</td>
+        <td class="nowrap"><button class="mini" data-show="${r.run_id}" ${r.has_plan ? '' : 'disabled'}>表示</button><button class="mini" data-del="${r.run_id}">削除</button></td></tr>`;
+    }).join('')}</table>
+    <p class="hint" style="font-size:11px">★ 同じ条件の中で回復数が最多、そのうえで最後の回復時刻が最短（違反なし）。時刻は分、全体時間は計算用プロセスの壁時計。</p>`;
+  $('runs-table').querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => showRun(b.dataset.show); });
+  $('runs-table').querySelectorAll('[data-del]').forEach((b) => {
+    b.onclick = async () => { await api(`/api/phase2/runs/${b.dataset.del}`, undefined, 'DELETE'); await loadRuns(); };
+  });
+}
+$('runs-filter').onchange = renderRuns;
+$('btn-runs-refresh').onclick = loadRuns;
+
+async function showRun(runId) {
+  const rec = await api(`/api/phase2/runs/${runId}`);
+  // 結果の条件を地図に反映する（「1つ戻す」で元に戻せる）
+  remember();
+  state.closed = new Set(rec.conditions.closed);
+  state.down = new Set(rec.conditions.down);
+  for (const b of rec.conditions.bases) { const input = $(`base-${b.base_id}`); if (input) input.value = b.vehicles; }
+  $('f-charge').value = rec.conditions.fleet.charge_min;
+  $('f-builtin').value = rec.conditions.fleet.flights_builtin;
+  document.querySelector(`input[name=end-mode][value=${rec.conditions.end_mode}]`).checked = true;
+  if (rec.case && state.cases[rec.case.id]) {
+    if (!isExactPlacement()) await loadExact();
+    state.caseId = rec.case.id; $('eval-case').value = rec.case.id;
+  } else { state.caseId = null; $('eval-case').value = 'custom'; }
+  onDamageChanged(false);
+  const view = rec.view;
+  showRecord(rec, view, damageKey());
+}
+
+function exportRuns(format) {
+  const checked = [...document.querySelectorAll('.run-check:checked')].map((c) => c.value);
+  const ids = checked.length ? checked : visibleRuns().map((r) => r.run_id);
+  window.location.href = `/api/phase2/runs/export?format=${format}&ids=${encodeURIComponent(ids.join(','))}`;
+}
+$('btn-export-json').onclick = () => exportRuns('json');
+$('btn-export-csv').onclick = () => exportRuns('csv');
 
 // ============================================================
 // はじめに: データを読み、入力欄に初期値を入れ、入口を出す
@@ -897,6 +1319,14 @@ async function start() {
     `<label>${b.name.split('（')[0]}（${b.base_id}）<input type="number" id="base-${b.base_id}" min="0" max="10" value="${b.vehicles}"></label>`)
     .join('');
   state.data.sample.bases.forEach((b) => { $(`base-${b.base_id}`).onchange = () => onDamageChanged(); });
+  ['f-charge', 'f-builtin'].forEach((id) => { $(id).onchange = () => onDamageChanged(false); });
+  document.querySelectorAll('input[name=end-mode]').forEach((el) => { el.onchange = () => onDamageChanged(false); });
+  const [methods, cases] = await Promise.all([api('/api/phase2/methods'), api('/api/eval/cases')]);
+  state.methods = methods;
+  state.cases = Object.fromEntries(cases.cases.map((c) => [c.id, c]));
+  renderMethodOptions();
+  renderCaseOptions();
+  loadRuns();
 
   drawArea();
   drawRoads();

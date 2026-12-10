@@ -143,6 +143,43 @@ python3 -m uvicorn server.main:app --port 8000
 設計書・検証結果・ベースラインは `docs/` にあります：
 [phase2_hybrid_specification.md](docs/phase2_hybrid_specification.md)・[phase2_hybrid_v0.3_validation.md](docs/phase2_hybrid_v0.3_validation.md)・[phase2_hybrid_v0.3_baseline.md](docs/phase2_hybrid_v0.3_baseline.md)・[phase2_hybrid_v0.4.md](docs/phase2_hybrid_v0.4.md)・[phase2_hybrid_v0.5.md](docs/phase2_hybrid_v0.5.md)（v0.5：下界の強化・2 次の代理費用・2 基の衝突・締切の決め方。計測ツールの `--strategy`・`--classical-only` など）（v0.4：初期解の古典改善・DP キャッシュ・Amplify の時間の記録。計測ツールは `--no-initial`・`--no-cache` で各改善を切れる）
 
+## 二段階目：Web アプリでの解法選択（2026-12-10、ブランチ phase2-web-solver-select）
+
+② の「最適化方式」で解法を選び、同じ災害条件で回復計画を作って比べられます。アルゴリズム本体（core/）は変えず、
+既存の関数を既存の実験設定どおりに呼びます。
+
+| 最適化方式 | 呼ぶ関数（ソース） | 既定値（既存実験の設定） |
+|---|---|---|
+| 総数え上げ型 | `core/phase2.solve_phase2`（main 08da6d0 のルート全列挙＋締切 D 二分探索） | AE 3000 ms・罰則 1 倍 |
+| 担当割当型ハイブリッド | `core/phase2_hybrid.solve_hybrid`（v0.5） | 60 秒・AE 3000 ms・刻み 1 分・反復 12 回 |
+| CVRP型・feasibility / sum | `core/phase2_cvrp_deadline.solve_deadline_cvrp` | 60 秒・3000 ms・締切 16 回・再試行 1・分解能 1 分 |
+| CVRP型・直接最小化 | `core/phase2_cvrp_direct.solve_direct_cvrp` | 60 秒・3000 ms・刻み 1 分 |
+| CVRP型・部分問題型AE | `prepare_hybrid_checkpoint` → `continue_hybrid_cvrp(group_size, solver)` | 60 秒・初回 10 秒・3000 ms・3 台・シード 0 |
+| CVRP型・並行探索型AE | `prepare_hybrid_checkpoint` → `core/phase2_cvrp_parallel.continue_parallel_cvrp` | 60 秒・初回 10 秒・3000 ms・シード 0 |
+| 古典局所探索 | `prepare_hybrid_checkpoint` → `continue_hybrid_cvrp()`（v0.5 の比較方式 A） | 60 秒・初回 10 秒・シード 0 |
+
+- 解法の一覧・パラメータ・説明・対応できる制約は `server/methods.py` だけに書く。新しい解法や目的関数（例：CVRP の 2 乗和・3 乗和）は、
+  ここに 1 項目と `server/worker.py` の `RUNNERS` に実行関数を足せば、画面（プルダウン・入力欄）は変更不要。2 乗和・3 乗和は未実装。
+- 求解は別プロセス（`server/worker.py`）で行うので、長い求解中も画面は止まらない。同時に実行するのは 1 件まで（計算時間の比較のため）。
+- 実行中は、処理段階・経過時間・AE の投入/応答回数・独立検証を通った現時点の最良解・最終回復時刻の推移を表示する（取れない値は出さない）。
+- 「中断」は計算用プロセスを止める（ローカルの待機の打ち切り）。Amplify のリモートジョブは取り消さない（SDK に手段がない）ことと、
+  投入中だったかを記録する。中断時点の検証済み最良解はサーバー本体で再検証して保持する。
+- 結果は「基本結果」「計算性能」「回復計画」で共通の形に表示する。算出できない値は 0 ではなく「計測対象外」「未計測」。
+  AE 方式で古典の解が残った場合は「古典計算による解（アニーリングの成功ではない）」と明示する。
+- 評価ケース（`server/eval_cases.py`）：EVALUATION.md v1.1 の配布サンプルと 8・16・24・32・40・44 基。選ぶと Phase 1 厳密解の配置・
+  通信断・通行止め・車両・運用条件（予備 1 個 +4 飛行）が仕様どおりに設定される。地図で変えると任意の条件に戻る。
+- 結果は `web_runs/`（git 管理外）に JSON で保存し、④ で比較・JSON/CSV 出力できる（評価ケース・入力条件・入力ファイルの SHA-256・
+  解法・パラメータ・コミット・環境を含む）。
+
+窓口：`GET /api/phase2/methods`、`GET /api/eval/cases`、`POST /api/phase2/solve`（`method`・`params`・`case_id`）、
+`GET /api/phase2/jobs/{id}`、`POST /api/phase2/jobs/{id}/cancel`、`GET /api/phase2/runs`、`GET /api/phase2/runs/{id}`、
+`GET /api/phase2/runs/export?format=json|csv&ids=...`、`DELETE /api/phase2/runs/{id}`。
+
+解法間で異なる問題設定（画面の「問題設定・対応できる制約」にも表示）：
+- CVRP 型は通信断 44 基まで・「最後の回復時刻」だけが目的（「全車帰着」は不可）・離陸候補は同じ位置だけ統合。
+- 総数え上げ型・担当割当型はアプリ従来の前処理（離陸候補を 1 m 以内で統合）で、候補集合が CVRP 型と一致しない。
+- 総数え上げ型は予備バッテリーを扱わず、1 台の最大飛行回数を近似で打ち切り、最大回復数・理論下界を計算しない。全体の時間上限もない。
+
 ## Render で公開する
 
 1. https://dashboard.render.com/blueprint/new?repo=https://github.com/watanabehinata32-png/sensor-placement-drone-app を開く（render.yaml を読む）

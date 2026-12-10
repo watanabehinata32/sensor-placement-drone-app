@@ -16,26 +16,23 @@
 import json
 import math
 import os
-import threading
 import time
-import uuid
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, NonNegativeFloat
 
 from core import phase1
-from core.config import Config, FleetSpec
+from core.config import Config
 from core.damage import make_damage
-from core.data_io import load_roads, load_scenario, load_sensors
 from core.local_client import LocalSAClient
-from core.phase2 import solve_phase2 as solve_phase2_steps
-from core.phase2_hybrid import solve_hybrid
-from core.preprocess import RoadNetwork
-from core.routing import build_instance
 from core.solvers import make_amplify_client
+from server import data as shared_data
+from server import methods as method_registry
+from server.eval_cases import EVALUATION_VERSION, build_cases, git_version, input_fingerprint
+from server.jobs import JobManager, export_csv
 from server.settings import APP_DIR, amplify_token
 
 DATA_DIR = os.path.join(APP_DIR, 'data')
@@ -66,12 +63,18 @@ def read_json(path):
 # ============================================================
 print('データを読み込んでいます…')
 PHASE1_DATA = phase1.load_phase1_data(PATHS['sensors'])
-SEGMENTS, NODES = load_roads(PATHS['segments'], PATHS['nodes'], config=PATHS['loader_config'])
-ALL_SENSORS = load_sensors(PATHS['sensors'])          # 候補地点 86 か所 {ID: (x, y, 市町村 ID)}
-SCENARIO = load_scenario(PATHS['scenario'])
+SEGMENTS, NODES = shared_data.roads()
+ALL_SENSORS = shared_data.sensors()                   # 候補地点 86 か所 {ID: (x, y, 市町村 ID)}
+SCENARIO = shared_data.scenario()
 # 道路網（離陸候補点）は候補地点 86 か所すべてで 1 回だけ作る。
 # どの配置でも、設置したセンサーの分はこの中に含まれるので、配置が変わっても作り直さなくてよい。
-NETWORK = RoadNetwork(SEGMENTS, NODES, ALL_SENSORS, Config())
+# 計算用プロセス（server/worker.py）も同じ server/data.py の関数で同じ道路網を作る。
+NETWORK = shared_data.app_network()
+# 共通評価仕様 v1.1 の評価ケースと、比較の記録に残す入力ファイルの指紋・実装のバージョン
+EVAL_CASES = {c['id']: c for c in build_cases()}
+INPUT_FINGERPRINT = input_fingerprint()
+GIT_VERSION = git_version()
+JOBS = JobManager(GIT_VERSION, INPUT_FINGERPRINT)
 SEGMENT_INFO = {f['properties']['segment_id']: f['properties'] for f in read_json(PATHS['segments'])['features']}
 print('読み込みおわり')
 
@@ -232,140 +235,171 @@ def preprocess(req: Conditions):
 
 
 # ============================================================
-# 2-6 二段階目を解く（受付番号を返し、画面が進み具合を問い合わせる）
+# 2-6 二段階目を解く（解法を選び、受付番号で進み具合を問い合わせる）
 # ============================================================
+# 解法の一覧・パラメータ・既定値・説明は server/methods.py、各解法の実行は server/worker.py（別プロセス）、
+# 進み具合・中断・結果の記録は server/jobs.py。ここは画面からの条件を確かめて渡すだけ。
 class Phase2Request(Conditions):
     end_mode: str = 'recovery'          # 'recovery' = 最後の回復時刻（資料の目的②）、'return' = 全車帰着
     charge_min: float = 30.0
     flights_builtin: int = 5
-    penalty: float = 1.0                # 罰則の強さ（倍率）
-    time_limit_ms: int = 3000           # Amplify の 1 回あたりの制限時間
-    method: Literal['enumeration', 'hybrid'] = 'enumeration'
+    method: str = 'enumeration'         # server/methods.py の id（従来の 'enumeration'・'hybrid' もそのまま）
+    params: dict | None = None          # 方式ごとの詳細パラメータ（None なら既定値。従来の項目は下の penalty・time_limit_ms）
+    case_id: str | None = None          # 共通評価仕様 v1.1 の評価ケース（None なら画面の任意の条件）
+    # 従来の項目（params を送らない古い画面・スクリプト用）
+    penalty: float = 1.0
+    time_limit_ms: int = 3000
+    # 担当割当型だけが使う任意の条件（API 用）
     allow_unserved: bool = True
     recovery_deadlines: dict[str, NonNegativeFloat] = Field(default_factory=dict)
     return_deadlines: dict[str, NonNegativeFloat] = Field(default_factory=dict)
     forbidden_assignments: list[tuple[str, str]] = Field(default_factory=list)
 
 
-JOBS = {}                 # 受付番号 → {"status", "stage", "result", "error"}
-
-
-def route_result(out, closed, bases):
-    """解いたルートを、地図と時刻表に描ける形にする."""
-    inst = out['inst']
-    legs = []
-    for v, route in out['routes'].items():
-        if route:
-            stops = [inst.vehicles[v].base_id] + [inst.flights[f].launch_id for f in route] + [inst.vehicles[v].base_id]
-            legs += list(zip(stops[:-1], stops[1:]))
-    paths = NETWORK.drive_paths(closed, legs, bases) if legs else {}
-    ev = out['eval']
-    vehicles = []
-    for v, veh in enumerate(inst.vehicles):
-        route = out['routes'].get(v, [])
-        stops = [veh.base_id] + [inst.flights[f].launch_id for f in route] + [veh.base_id]
-        # 走行の 1 区切り（拠点 → 離陸点 → … → 拠点）ごとの道路上の折れ線. アニメーションで車を動かすのに使う
-        # 各点は [x, y, 出発からの走行秒数]（高速道路は速く、一般道は遅く動かすため）
-        legs_xy = [[[round(x, 1), round(y, 1), round(sec, 1)] for x, y, sec in paths.get((a, b), [])]
-                   for a, b in zip(stops[:-1], stops[1:])]
-        line = [p[:2] for leg in legs_xy for p in leg]
-        flights = [dict(order=i + 1, launch=[inst.flights[f].x, inst.flights[f].y], launch_id=inst.flights[f].launch_id,
-                        sensors=inst.flights[f].sensors) for i, f in enumerate(route)]
-        table = ev['vehicles'][v]
-        # 画面に出す名前（例: B1-2 → 「新緑県庁 2号車」）
-        # 拠点名のかっこ書き（例:「（災害対策本部）」）は時刻表などでは長すぎるので外す. 地図の拠点ラベルはそのまま
-        base_short = veh.base_name.split('（')[0]
-        name = f"{base_short} {veh.vehicle_id.split('-')[-1]}号車"
-        vehicles.append(dict(id=veh.vehicle_id, name=name, base_id=veh.base_id, path=line if route else [], legs=legs_xy if route else [], flights=flights,
-                             events=table['events'], end_recovery=table['end_recovery'], end_return=table['end_return']))
-    return dict(vehicles=vehicles, recover_time={s: round(t, 2) for s, t in ev['recover_time'].items()},
-                targets=inst.targets, unreachable=inst.unreachable, missing=out['missing'],
-                violations=out['violations'], steps=out['steps'],
-                makespan=ev['makespan'], makespan_recovery=ev['makespan_recovery'],
-                makespan_return=ev['makespan_return'], feasible=ev['feasible'],
-                hover_min=inst.cfg.drone.hover_min, seconds=out['seconds'],
-                solver=out['solver'] if 'solver' in out else solver_label())
-
-
-def run_hybrid(pre, cfg, req, token, progress):
+def _phase2_conditions(req):
+    """画面の条件、または評価ケースの条件（仕様どおり）を組み立てる."""
     if req.end_mode not in ('recovery', 'return'):
         raise ValueError('終了時刻の定義が不明です')
     if not math.isfinite(req.charge_min) or req.charge_min < 0 or req.flights_builtin < 0:
         raise ValueError('充電時間と飛行可能回数は0以上を指定してください')
-    inst = build_instance(pre, cfg, end_mode=req.end_mode, cand_per_base=None)
-    vehicle_indices = {v.vehicle_id: i for i, v in enumerate(inst.vehicles)}
-    unknown_sensors = (set(req.recovery_deadlines) | {s for s, _ in req.forbidden_assignments}) - set(pre['sensors'])
-    unknown_vehicles = (set(req.return_deadlines) | {v for _, v in req.forbidden_assignments}) - vehicle_indices.keys()
-    if unknown_sensors or unknown_vehicles:
-        raise ValueError('締切・担当禁止に不明なIDがあります')
-    if any(not math.isfinite(d) for d in (*req.recovery_deadlines.values(), *req.return_deadlines.values())):
-        raise ValueError('締切には有限の分数を指定してください')
+    fleet_default = shared_data.default_fleet()
+    if req.case_id:
+        case = EVAL_CASES.get(req.case_id)
+        if case is None:
+            raise ValueError(f'不明な評価ケースです: {req.case_id}')
+        # 画面の被害が評価ケースと食い違っていたら、黙って置き換えずに止める
+        if (req.down and set(req.down) != set(case['down'])) or (req.closed and set(req.closed) != set(case['closed'])):
+            raise ValueError('画面の被害（通信断・通行止め）が評価ケースと一致しません。評価ケースを選び直してください')
+        if req.end_mode != 'recovery':
+            raise ValueError('評価仕様の目的は「最後の回復時刻」です。評価ケースでは終了時刻の定義を変えられません')
+        conditions = dict(closed=list(case['closed']), down=list(case['down']), bases=list(case['bases']),
+                          fleet={k: case['fleet'][k] for k in ('charge_min', 'flights_builtin', 'spare_total',
+                                                               'flights_per_spare')},
+                          end_mode='recovery')
+        return conditions, case
+    unknown = set(req.down) - set(ALL_SENSORS)
+    if unknown:
+        raise ValueError(f'不明なセンサーIDがあります: {sorted(unknown)}')
+    fleet = dict(charge_min=float(req.charge_min), flights_builtin=int(req.flights_builtin),
+                 spare_total=fleet_default['spare_total'], flights_per_spare=fleet_default['flights_per_spare'])
+    bases = [dict(base_id=b['base_id'], node_id=b['node_id'], name=b.get('name') or b['base_id'],
+                  vehicles=int(b.get('vehicles', 0))) for b in req.bases]
+    return dict(closed=list(req.closed), down=list(req.down), bases=bases, fleet=fleet, end_mode=req.end_mode), None
 
-    def client_factory(iteration, remaining):
-        # 割当 QUBO は毎回 Amplify AE で解く（残り時間が少ないときは、その分だけ短くする）
-        return make_amplify_client(token, max(1, min(req.time_limit_ms, int(remaining * 1000))))
 
-    out = solve_hybrid(
-        inst, client_factory, allow_unserved=req.allow_unserved, deadlines=req.recovery_deadlines,
-        return_deadlines={vehicle_indices[v]: deadline for v, deadline in req.return_deadlines.items()},
-        forbidden_assignments={(sensor, vehicle_indices[vehicle]) for sensor, vehicle in req.forbidden_assignments},
-        progress=progress,
-    )
-    out['solver'] = 'Amplify AE + 車両別DP'
-    return out
+def _phase2_method(req, conditions):
+    method_id = method_registry.LEGACY_IDS.get(req.method, req.method)
+    method = method_registry.METHOD_BY_ID.get(method_id)
+    if method is None:
+        raise ValueError(f'不明な解法です: {req.method}')
+    given = req.params
+    if given is None:          # 従来の項目から（古い画面・スクリプトとの互換）
+        given = {k: v for k, v in dict(solver_ms=req.time_limit_ms, penalty=req.penalty).items() if k in method['params']}
+    params = method_registry.resolve_params(method_id, given)
+    supports = method['supports']
+    if conditions['end_mode'] == 'return' and not supports['end_mode_return']:
+        raise ValueError(f'{method["label"]} は「最後の回復時刻」だけを目的にできます（「全車帰着」は未対応）')
+    if supports.get('max_down') is not None and len(conditions['down']) > supports['max_down']:
+        raise ValueError(f'{method["label"]} は通信断 {supports["max_down"]} 基までです（評価仕様 v1.1 の範囲。'
+                         f'今は {len(conditions["down"])} 基）')
+    if not conditions['down']:
+        raise ValueError('通信断のセンサーがありません（被害を設定してください）')
+    if sum(int(b['vehicles']) for b in conditions['bases']) == 0:
+        raise ValueError('車が 0 台です（詳しい設定で台数を決めてください）')
+    if method['uses_ae'] and not amplify_token():
+        raise ValueError('Amplify のトークンが設定されていません（.env の AMPLIFY_TOKEN）。AE を使う方式は実行できません')
+    extras = {}
+    has_extras = req.recovery_deadlines or req.return_deadlines or req.forbidden_assignments or not req.allow_unserved
+    if has_extras:
+        if method_id != 'hybrid':
+            raise ValueError('締切・担当禁止・全件必須を指定する場合は担当割当型ハイブリッドを選んでください')
+        extras = dict(allow_unserved=req.allow_unserved, recovery_deadlines=dict(req.recovery_deadlines),
+                      return_deadlines=dict(req.return_deadlines),
+                      forbidden_assignments=[list(x) for x in req.forbidden_assignments])
+    return method_id, params, extras
 
 
-def run_phase2(job_id, req):
-    """別のスレッドで二段階目を解く（画面を待たせないため）. ①前処理 → ②〜⑤ は core/phase2.py."""
-    job = JOBS[job_id]
-    try:
-        token = amplify_token()
-        if not token:
-            raise ValueError('Amplify のトークンが設定されていません（二段階目は Amplify だけで解きます。'
-                             'sensor_app/.env に AMPLIFY_TOKEN を書いてください）')
-        cfg = Config()
-        cfg.fleet = FleetSpec(charge_min=req.charge_min, flights_builtin=req.flights_builtin)
-        # 予備バッテリーの個数と、1 個で増える飛行回数は先方シナリオ（scenario.json）から読む（ハイブリッド方式だけが使う）。
-        # 1 台に積めるのは 0〜1 個として扱う（scenario.json の fleet.max_spare_batteries_per_vehicle = 1）
-        raw = SCENARIO['raw']
-        cfg.fleet.spare_total = int(raw.get('fleet', {}).get('total_spare_batteries', 0))
-        cfg.fleet.flights_per_spare = int(raw.get('dock', {}).get('charges_per_spare_battery', 0))
-        job['stage'] = '① 前処理（走行時間と飛行の数え上げ）'
-        pre = NETWORK.run(req.closed, req.down, req.bases)
+@app.get('/api/phase2/methods')
+def phase2_methods():
+    """解法の一覧（プルダウン・詳細パラメータ・説明・対応する制約）."""
+    return dict(method_registry.catalog(), ae_available=bool(amplify_token()), evaluation_version=EVALUATION_VERSION,
+                implementation=GIT_VERSION)
 
-        def progress(text):
-            job['stage'] = text
 
-        if req.method == 'hybrid':
-            out = run_hybrid(pre, cfg, req, token, progress)
-        else:
-            if req.recovery_deadlines or req.return_deadlines or req.forbidden_assignments or not req.allow_unserved:
-                raise ValueError('締切・担当禁止・全件必須を指定する場合はハイブリッド方式を選んでください')
-            out = solve_phase2_steps(
-                pre, cfg, make_amplify_client(token, req.time_limit_ms), end_mode=req.end_mode,
-                penalty=req.penalty, progress=progress,
-            )
-        job['result'] = route_result(out, req.closed, req.bases)
-        job['status'] = 'done'
-    except Exception as error:
-        job['error'] = str(error)
-        job['status'] = 'error'
+@app.get('/api/eval/cases')
+def eval_cases():
+    """共通評価仕様 v1.1 の評価ケース（通信断・通行止め・拠点・運用条件・固定配置）と入力ファイルの照合結果."""
+    return dict(evaluation_version=EVALUATION_VERSION, inputs=INPUT_FINGERPRINT,
+                cases=[{k: v for k, v in c.items()} for c in EVAL_CASES.values()])
 
 
 @app.post('/api/phase2/solve')
 def solve_phase2(req: Phase2Request):
-    job_id = uuid.uuid4().hex[:12]
-    JOBS[job_id] = dict(status='running', stage='受付', result=None, error=None)
-    threading.Thread(target=run_phase2, args=(job_id, req), daemon=True).start()
-    return dict(job_id=job_id)
+    try:
+        conditions, case = _phase2_conditions(req)
+        method_id, params, extras = _phase2_method(req, conditions)
+        job = JOBS.start(method_id, params, conditions, case, extras)
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    except RuntimeError as error:
+        raise HTTPException(409, str(error))
+    return dict(job_id=job.id, method=method_id, params=params, case_id=case['id'] if case else None)
 
 
 @app.get('/api/phase2/jobs/{job_id}')
 def phase2_job(job_id: str):
-    if job_id not in JOBS:
+    job = JOBS.jobs.get(job_id)
+    if job is None:
         raise HTTPException(404, 'その受付番号はありません（サーバーを起動し直した可能性があります）')
-    job = JOBS[job_id]
-    return dict(status=job['status'], stage=job['stage'], result=job['result'], error=job['error'])
+    return JOBS.snapshot(job)
+
+
+@app.post('/api/phase2/jobs/{job_id}/cancel')
+def cancel_phase2_job(job_id: str):
+    try:
+        job = JOBS.cancel(job_id)
+    except KeyError:
+        raise HTTPException(404, 'その受付番号はありません')
+    return JOBS.snapshot(job)
+
+
+def _run_summary(record):
+    return {k: v for k, v in record.items() if k not in ('view', 'details', 'trace', 'stage_history', 'error_detail')}
+
+
+@app.get('/api/phase2/runs')
+def phase2_runs():
+    """これまでの実行結果（比較用。地図用の計画と詳細ログは除く）."""
+    return dict(runs=[_run_summary(r) for r in sorted(JOBS.runs.values(), key=lambda r: r['run_id'])])
+
+
+@app.get('/api/phase2/runs/export')
+def export_phase2_runs(format: Literal['json', 'csv'] = 'json', ids: str = Query(default='')):
+    wanted = [i for i in ids.split(',') if i]
+    records = [r for r in sorted(JOBS.runs.values(), key=lambda r: r['run_id']) if not wanted or r['run_id'] in wanted]
+    if format == 'csv':
+        return Response(export_csv(records), media_type='text/csv; charset=utf-8',
+                        headers={'Content-Disposition': 'attachment; filename="phase2-runs.csv"'})
+    body = json.dumps(dict(evaluation_version=EVALUATION_VERSION, exported_by='phase2-web-solver-select',
+                           runs=[{k: v for k, v in r.items() if k != 'view'} for r in records]),
+                      ensure_ascii=False, indent=1)
+    return Response(body, media_type='application/json',
+                    headers={'Content-Disposition': 'attachment; filename="phase2-runs.json"'})
+
+
+@app.get('/api/phase2/runs/{run_id}')
+def phase2_run(run_id: str):
+    record = JOBS.runs.get(run_id)
+    if record is None:
+        raise HTTPException(404, 'その実行結果はありません')
+    return record
+
+
+@app.delete('/api/phase2/runs/{run_id}')
+def delete_phase2_run(run_id: str):
+    if not JOBS.delete_run(run_id):
+        raise HTTPException(404, 'その実行結果はありません')
+    return dict(deleted=run_id)
 
 
 # ============================================================

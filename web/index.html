@@ -7,7 +7,7 @@
   <!-- 地図を描く道具 Leaflet 1.9.4（web/vendor に同梱。背景の実地図は使わず、白地に道路だけを描く） -->
   <link rel="stylesheet" href="/web/vendor/leaflet/leaflet.css">
   <script src="/web/vendor/leaflet/leaflet.js"></script>
-  <link rel="stylesheet" href="/web/style.css?v=20261105c">
+  <link rel="stylesheet" href="/web/style.css?v=20261210-solver-select">
 </head>
 <body>
 
@@ -68,6 +68,10 @@
     <div class="step" id="step2">
       <h2 data-view="p2">② 被害の設定（二段階目）</h2>
       <div class="step-body">
+        <label class="row-select">評価ケース<select id="eval-case">
+          <option value="custom">任意の条件（地図で設定）</option>
+        </select></label>
+        <div id="eval-case-note" class="hint"></div>
         <p class="hint">地図をクリックして、通行止めの道路と通信断のセンサーを決めます。</p>
         <div class="click-mode">
           地図のクリックで:
@@ -83,7 +87,7 @@
         </div>
         <div id="p2-note" class="note"></div>
         <details>
-          <summary>詳しい設定（車・拠点・バッテリー・震源・QUBO）</summary>
+          <summary>詳しい設定（車・拠点・バッテリー・震源）</summary>
           <h3>終了時刻の定義（目的②）</h3>
           <label class="check"><input type="radio" name="end-mode" value="recovery" checked> 最後のセンサーが回復した時刻</label>
           <label class="check"><input type="radio" name="end-mode" value="return"> 全車が拠点に帰り着いた時刻</label>
@@ -97,16 +101,26 @@
           <label>センサーの被害の強さ（範囲の中で通信断になる確率 0〜1）<input type="number" id="d-s-strength" step="0.1" min="0" max="1"></label>
           <label>道路が被害を受ける範囲（km）<input type="number" id="d-r-radius" step="5" min="0"></label>
           <label>道路の被害の強さ（0〜1）<input type="number" id="d-r-strength" step="0.1" min="0" max="1"></label>
-          <h3>巡回の解き方</h3>
-          <label>解法<select id="phase2-method">
-            <option value="enumeration">ルートの列挙とQUBO</option>
-            <option value="hybrid">車両割当QUBOと車両別DP（試作）</option>
-          </select></label>
-          <label>列挙方式の罰則の強さ（倍率）<input type="number" id="q-penalty" step="0.5" value="1"></label>
-          <label>Amplify 1回あたりの制限時間（ミリ秒）<input type="number" id="q-time" step="500" min="100" value="3000"></label>
         </details>
-        <button id="btn-p2-solve" class="primary wide">▶ ドローンの巡回を計算（QUBO）</button>
+        <!-- 最適化方式（解法）の選択。一覧・既定値・説明は /api/phase2/methods（server/methods.py）から作る -->
+        <div id="method-box">
+          <label class="row-select">最適化方式<select id="phase2-method"></select></label>
+          <div id="method-info" class="method-info"></div>
+          <details id="method-params-box">
+            <summary>詳細パラメータ</summary>
+            <div id="method-params"></div>
+            <button id="btn-params-reset" type="button">この方式の既定値に戻す</button>
+          </details>
+          <div id="method-warning" class="warning" hidden></div>
+        </div>
+        <button id="btn-p2-solve" class="primary wide">▶ ドローンの巡回を計算</button>
         <div id="p2-status" class="status"></div>
+        <!-- 実行中の表示（取得できる値だけを出す。推測した進み具合は出さない） -->
+        <div id="p2-progress" class="progress" hidden>
+          <div id="progress-text"></div>
+          <div id="progress-chart"></div>
+          <button id="btn-p2-cancel" type="button">■ 中断（検証済み最良解があれば保持）</button>
+        </div>
       </div>
     </div>
 
@@ -116,6 +130,27 @@
       <div class="step-body">
         <div id="p3-result"><p class="hint">② で「ドローンの巡回を計算」を押すと、ここに結果が出ます。</p></div>
         <button id="btn-back-p2" hidden>◀ 被害を変える</button>
+      </div>
+    </div>
+
+    <!-- ④ 実行結果の比較 -->
+    <div class="step" id="step4">
+      <h2 data-view="p4">④ 実行結果の比較</h2>
+      <div class="step-body">
+        <p class="hint">求解した結果はサーバーの web_runs/ に保存され、ここで比べられます（評価ケース・入力条件・解法・パラメータ・実装バージョンを含む）。</p>
+        <div class="buttons">
+          <label class="row-select inline">表示<select id="runs-filter">
+            <option value="same">今の条件と同じ結果だけ</option>
+            <option value="all">すべての結果</option>
+          </select></label>
+          <button id="btn-runs-refresh" type="button">更新</button>
+        </div>
+        <div id="runs-table" class="scroll-x"></div>
+        <div class="buttons">
+          <button id="btn-export-json" type="button">JSON で出力</button>
+          <button id="btn-export-csv" type="button">CSV で出力</button>
+          <span class="hint" style="margin:0">チェックした結果だけ（なければ表示中の全部）</span>
+        </div>
       </div>
     </div>
   </section>
@@ -152,6 +187,6 @@
   </div>
 </div>
 
-<script src="/web/app.js?v=phase2-hybrid"></script>
+<script src="/web/app.js?v=20261210-solver-select"></script>
 </body>
 </html>
