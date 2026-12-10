@@ -162,7 +162,7 @@ def _summarize(out, rows):
                      successful_trials=sum(r["recovered"] == r["max_recovery"] and not r["constraint_violations"]
                                            for r in trials),
                      subproblem_improvements=improved,
-                     ae_calls=calls, ae_replies=replies, ae_valid_replies=valid_replies,
+                     ae_calls_total=calls, ae_replies_total=replies, ae_valid_replies=valid_replies,
                      ae_returned=returned, ae_valid=valid,
                      ae_valid_reply_fraction=(valid_replies / replies if replies else None),
                      ae_valid_fraction=(valid / returned if returned else None),
@@ -207,7 +207,7 @@ def main():
     args = parser.parse_args()
     if args.trials < 1 or len(set(args.methods)) != len(args.methods) or len(set(args.cases)) != len(args.cases):
         parser.error("試行数は正で、方式とケースの指定は重複できません")
-    settings = HybridSettings(SearchSettings(search_seconds=args.search_seconds, solver_ms=args.solver_ms),
+    settings = HybridSettings(SearchSettings(objective="sum", search_seconds=args.search_seconds, solver_ms=args.solver_ms),
                               args.warmup_seconds, args.classical_slice_seconds, args.include_unserved)
     solver = None
     if any(MODES[mode][1] for mode in args.methods):
@@ -229,6 +229,7 @@ def main():
                     dirty=bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()),
                     platform=platform.platform(), python=platform.python_version(), amplify_sdk=amplify.__version__,
                     amplify_account_verified=solver is not None, cases=args.cases, methods=args.methods,
+                    partial_objective="sum", deadline_policy="current scoped representative makespan",
                     settings=asdict(settings), trials=args.trials, start_seed=args.start_seed,
                     input_sha256={file: sha256((ROOT / file).read_bytes()).hexdigest() for file in INPUTS})
     _write_json(args.out / "manifest.json", manifest)
