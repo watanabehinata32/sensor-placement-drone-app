@@ -256,17 +256,25 @@ def main():
     for case in args.cases:
         for seed in range(args.start_seed, args.start_seed + args.trials):
             _run_seed(args.out, case, seed, settings, args.methods, solver, rows, args.cases)
-    extension = []
+    extension = {}
     if not args.no_auto_repeat and set(METHODS).issubset(args.methods):
         for case in args.cases:
-            paired = _paired(rows, case, "C", "A")
             med = {m: median(r["final_min"] for r in rows if r["case"] == case and r["method"] == m)
-                   for m in ("A", "C")}
-            if paired["wins"] > paired["n"] / 2 and med["C"] < med["A"] - TIME_TOLERANCE:
-                extension.append(case)
+                   for m in METHODS}
+            controls = []
+            for control in ("A", "B"):
+                paired = _paired(rows, case, "C", control)
+                if paired["wins"] > paired["n"] / 2 and med["C"] < med[control] - TIME_TOLERANCE:
+                    controls.append(control)
+            if controls:
+                extension[case] = controls
     _write_json(args.out / "extension.json", dict(
-        cases=extension, extra_trials_per_condition=5, rule="C beats A by group median and majority of matched seeds",
+        cases=list(extension), controls=extension, extra_trials_per_condition=5,
+        rule="C beats A or B by group median and majority of matched seeds",
     ))
+    if extension:
+        for name in ("summary.csv", "summary.json"):
+            (args.out / f"initial-{name}").write_bytes((args.out / name).read_bytes())
     for case in extension:
         for seed in range(args.start_seed + args.trials, args.start_seed + args.trials + 5):
             _run_seed(args.out, case, seed, settings, args.methods, solver, rows, args.cases)
