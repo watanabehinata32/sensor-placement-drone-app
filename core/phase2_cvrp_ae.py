@@ -109,6 +109,16 @@ def _error_category(exc):
     return "UNCLASSIFIED"
 
 
+@dataclass(frozen=True)
+class WorkerResponse:
+    answer: AnnealingResult | None
+    error_type: str | None
+    model_seconds: float | None
+    solver_ms: int | None
+    error_category: str | None
+    api_finished_at: float | None = None
+
+
 def _solve_in_worker(connection, solver, problem, bases):
     # AmplifyのネイティブModelはプロセス間でシリアライズできない。
     from .phase2_cvrp_model import build_deadline_model, build_direct_model
@@ -119,7 +129,7 @@ def _solve_in_worker(connection, solver, problem, bases):
                 capacities, count, deadline, objective, solver_ms, end_at, direct_bounds, scope = connection.recv()
             except EOFError:
                 return
-            model_seconds = actual_ms = None
+            model_seconds = actual_ms = api_started = None
             try:
                 start = perf_counter()
                 if direct_bounds is None:
@@ -131,14 +141,17 @@ def _solve_in_worker(connection, solver, problem, bases):
                 model_seconds = perf_counter() - start
                 remaining_ms = int((end_at - perf_counter()) * 1000)
                 if remaining_ms < 1:
-                    connection.send((None, None, model_seconds, 0, None))
+                    connection.send(WorkerResponse(None, None, model_seconds, 0, None))
                     continue
                 actual_ms = min(solver_ms, remaining_ms)
+                api_started = perf_counter()
+                connection.send(api_started)
                 result = solver(model, actual_ms)
             except Exception as exc:
-                connection.send((None, type(exc).__name__, model_seconds, actual_ms, _error_category(exc)))
+                connection.send(WorkerResponse(None, type(exc).__name__, model_seconds, actual_ms,
+                                               _error_category(exc), perf_counter() if api_started else None))
             else:
-                connection.send((result, None, model_seconds, actual_ms, None))
+                connection.send(WorkerResponse(result, None, model_seconds, actual_ms, None, perf_counter()))
 
 
 class IsolatedAmplifySession:
@@ -150,10 +163,14 @@ class IsolatedAmplifySession:
         self._connection = None
         self._process = None
         self.request_in_flight = False
+        self.api_started_at = None
+        self.ipc_seconds = 0.0
+        self.lifecycle_seconds = 0.0
 
     def _start(self):
         parent, child = self._context.Pipe()
         process = self._context.Process(target=_solve_in_worker, args=(child, *self._args), daemon=True)
+        start = perf_counter()
         try:
             process.start()
         except BaseException:
@@ -161,32 +178,72 @@ class IsolatedAmplifySession:
             raise
         finally:
             child.close()
+            self.lifecycle_seconds += perf_counter() - start
         self._connection = parent
         self._process = process
 
-    def solve(self, capacities, count, deadline, objective, solver_ms, end_at, *, direct_bounds=None, scope=None):
+    def submit(self, capacities, count, deadline, objective, solver_ms, end_at, *, direct_bounds=None, scope=None):
+        if self.request_in_flight:
+            raise RuntimeError("AEジョブは同時に1件までです")
+        if end_at - perf_counter() < 0.001:
+            raise TimeoutError
         if self._connection is None:
             self._start()
-        remaining = end_at - perf_counter()
-        if remaining < 0.001:
+        if end_at - perf_counter() < 0.001:
             raise TimeoutError
-        self._connection.send((capacities, count, deadline, objective, solver_ms, end_at, direct_bounds, scope))
+        start = perf_counter()
+        try:
+            self._connection.send((capacities, count, deadline, objective, solver_ms, end_at, direct_bounds, scope))
+        finally:
+            self.ipc_seconds += perf_counter() - start
+        self.api_started_at = None
         self.request_in_flight = True
-        if not self._connection.poll(max(0, end_at - perf_counter())):
+
+    def poll_response(self, timeout=0.0):
+        """開始通知を取り込み、応答があれば返す。timeout=0では待機しない。"""
+        if not self.request_in_flight:
+            return None
+        end_at = perf_counter() + timeout
+        while True:
+            wait = max(0.0, end_at - perf_counter())
+            start = perf_counter()
+            try:
+                ready = self._connection.poll(wait)
+            finally:
+                if not timeout:
+                    self.ipc_seconds += perf_counter() - start
+            if not ready:
+                return None
+            start = perf_counter()
+            try:
+                event = self._connection.recv()
+            finally:
+                self.ipc_seconds += perf_counter() - start
+            if isinstance(event, WorkerResponse):
+                self.request_in_flight = False
+                return event
+            self.api_started_at = event
+
+    def solve(self, capacities, count, deadline, objective, solver_ms, end_at, *, direct_bounds=None, scope=None):
+        self.submit(capacities, count, deadline, objective, solver_ms, end_at, direct_bounds=direct_bounds, scope=scope)
+        reply = self.poll_response(max(0.0, end_at - perf_counter()))
+        if reply is None:
             raise TimeoutError
-        reply = self._connection.recv()
-        self.request_in_flight = False
-        return reply
+        return reply.answer, reply.error_type, reply.model_seconds, reply.solver_ms, reply.error_category
 
     def close(self):
         if self._connection is None:
             return
-        self._connection.close()
-        if self._process.is_alive():
-            self._process.terminate()
-        self._process.join(timeout=0.05)
-        if self._process.is_alive():
-            self._process.kill()
-            self._process.join(timeout=0.05)
-        if self._process.exitcode is not None:
-            self._process.close()
+        start = perf_counter()
+        process, connection = self._process, self._connection
+        self._process = self._connection = None
+        connection.close()
+        if process.is_alive():
+            process.terminate()
+        process.join(timeout=0.05)
+        if process.is_alive():
+            process.kill()
+            process.join(timeout=0.05)
+        if process.exitcode is not None:
+            process.close()
+        self.lifecycle_seconds += perf_counter() - start

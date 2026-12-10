@@ -99,7 +99,7 @@ def _verify_improvement(problem, routes, allocation, count, timings, end_at):
 
 
 def _local_search(problem, bases, allocations, count, lower, initial, settings, solver, timings,
-                  cache, session, end_at, *, seed=0, rng=None, on_best=None, resume=False):
+                  cache, session, end_at, *, seed=0, rng=None, on_best=None, resume=False, service=None):
     best = initial
     rng = Random(seed) if rng is None else rng
     vehicle_bases = {v.vehicle_id: v.base_id for v in problem.vehicles}
@@ -121,6 +121,12 @@ def _local_search(problem, bases, allocations, count, lower, initial, settings, 
             next_round = []
             for allocation, current in active:
                 check_search_budget(end_at)
+                if service is not None:
+                    feedback = service(allocation)
+                    if feedback is not None:
+                        current = _Walk(feedback.refined.routes)
+                        allocation.best_searched = feedback
+                        best = feedback
                 if best.refined.recovered == count and best.refined.recovery_min <= lower + TIME_TOLERANCE:
                     return best, ("CLASSICAL_INITIAL" if best is initial else "LOCAL_REFINED"), None, "PROVEN_BOUND_MET"
 
@@ -134,6 +140,8 @@ def _local_search(problem, bases, allocations, count, lower, initial, settings, 
                 slow = {v for v, route in current.routes.items() if route.last_recovery_min >= time_limit}
                 for changes in _moves(problem, bases, orders, allocation):
                     check_search_budget(end_at)
+                    if service is not None:
+                        service()
                     stats["neighbors"] += 1
                     key = _plan_key(problem, orders | changes, allocation.capacities, allocation.spares)
                     if key in seen:
@@ -171,6 +179,8 @@ def _local_search(problem, bases, allocations, count, lower, initial, settings, 
                 rng.shuffle(perturbations)
                 for changes in perturbations:
                     check_search_budget(end_at)
+                    if service is not None:
+                        service()
                     stats["evaluated"] += 1
                     candidate = _candidate(problem, current, changes, vehicle_bases, cache, timings, end_at)
                     if candidate is not None:

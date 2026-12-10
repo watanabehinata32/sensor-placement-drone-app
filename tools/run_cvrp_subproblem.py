@@ -65,6 +65,17 @@ def _measure(out, case, seed, mode, checkpoint, checkpoint_sha, preprocessing, s
     group, anneal = MODES[mode]
     result = continue_hybrid_cvrp(checkpoint, group_size=group, solver=solver if anneal else None,
                                   solver_ms=solver_ms)
+    label = f"{mode}-10s" if solver_ms == 10000 else mode
+    packet = _pack_result(case, seed, label, checkpoint, checkpoint_sha, preprocessing, result,
+                          group=group, anneal=anneal)
+    _write_json(out / f"{case}-{seed}-{label}.json", packet)
+    print(case, seed, label, round(packet["final_min"], 4), packet["ae_calls"],
+          packet["subproblem_improvements"], packet["stop_reason"], flush=True)
+    return packet
+
+
+
+def _pack_result(case, seed, label, checkpoint, checkpoint_sha, preprocessing, result, *, group, anneal):
     problem, prepared = checkpoint.problem, checkpoint.prepared
     final = _verified(result.best.refined, problem, prepared.count)
     if final["violations"]:
@@ -81,8 +92,7 @@ def _measure(out, case, seed, mode, checkpoint, checkpoint_sha, preprocessing, s
     milestones = {str(sec): next((asdict(p) for p in reversed(result.progress) if p.at_seconds <= sec), None)
                   for sec in CHECKPOINT_SECONDS if sec <= budget}
     calls = result.calls
-    label = f"{mode}-10s" if solver_ms == 10000 else mode
-    packet = dict(
+    return dict(
         case=case, seed=seed, method=label, group_size=group, checkpoint_sha256=checkpoint_sha,
         comm_down=len(problem.candidates), recovery_upper=prepared.count, recovered=final["recovered"],
         initial_min=initial_min, checkpoint_min=checkpoint_min, final_min=final["recovery_min"],
@@ -104,11 +114,6 @@ def _measure(out, case, seed, mode, checkpoint, checkpoint_sha, preprocessing, s
         max_variables=max((c["size"]["variables"] for c in calls), default=0),
         max_constraints=max((c["size"]["constraints"] for c in calls), default=0),
     )
-    _write_json(out / f"{case}-{seed}-{label}.json", packet)
-    print(case, seed, label, round(packet["final_min"], 4), packet["ae_calls"],
-          packet["subproblem_improvements"], packet["stop_reason"], flush=True)
-    return packet
-
 
 def _distribution(values):
     return dict(mean=mean(values), median=median(values), best=min(values), worst=max(values),

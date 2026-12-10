@@ -31,6 +31,8 @@ class Progress:
     at_seconds: float
     recovery_min: float
     recovered: int
+    source: str = "CLASSICAL"
+    version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -68,7 +70,7 @@ def prepare_hybrid_checkpoint(problem: CvrpProblem, *, settings=None, seed=0) ->
     prepared = prepare_cvrp(problem, settings.search)
     start = perf_counter()
     rng = Random(seed)
-    trace = [Progress(0, prepared.initial.refined.recovery_min, prepared.initial.refined.recovered)]
+    trace = [Progress(0, prepared.initial.refined.recovery_min, prepared.initial.refined.recovered, "INITIAL")]
 
     def record(stages):
         trace.append(Progress(perf_counter() - start, stages.refined.recovery_min, stages.refined.recovered))
@@ -103,8 +105,9 @@ def continue_hybrid_cvrp(checkpoint: HybridCheckpoint, *, group_size=None, solve
     rng.setstate(checkpoint.rng_state)
 
     def record(stages):
+        source = "AE" if solver is not None else "CLASSICAL"
         trace.append(Progress(checkpoint.charged_seconds + perf_counter() - started,
-                              stages.refined.recovery_min, stages.refined.recovered))
+                              stages.refined.recovery_min, stages.refined.recovered, source))
 
     best = checkpoint.best
     if best.refined.recovered < prepared.count:
@@ -128,6 +131,8 @@ def continue_hybrid_cvrp(checkpoint: HybridCheckpoint, *, group_size=None, solve
         finally:
             if session is not None:
                 session.close()
+                timings["ipc"] = session.ipc_seconds
+                timings["ae_worker_lifecycle"] = session.lifecycle_seconds
         allocation.best_searched = best
 
     continuation_wall = perf_counter() - started
