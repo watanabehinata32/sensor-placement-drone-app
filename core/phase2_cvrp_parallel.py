@@ -11,7 +11,7 @@ from uuid import uuid4
 from .phase2_cvrp import SearchBudgetExpired, check_search_budget
 from .phase2_cvrp_ae import AmplifyDeadlineSolver, IsolatedAmplifySession, WorkerResponse, _error_category
 from .phase2_cvrp_deadline import PlanStages, _plan_key
-from .phase2_cvrp_hybrid import HybridCheckpoint, HybridResult, Progress
+from .phase2_cvrp_hybrid import HybridCheckpoint, HybridResult, Progress, subproblem_objective
 from .phase2_cvrp_local import _local_search
 from .phase2_cvrp_model import TIME_TOLERANCE, build_deadline_model
 from .phase2_cvrp_subproblem import RepresentativeScorer, Subproblem, _verify_seed, evaluate_partial, select_subproblems
@@ -297,8 +297,11 @@ class _ParallelSearch:
         self.attempts[ids] = self.attempts.get(ids, 0) + 1
         snapshot = DispatchSnapshot.capture(self.instance_id, self.version, self.best, part, allocation, self.scorer)
         start = perf_counter()
+        search = self.checkpoint.settings.search
+        objective = subproblem_objective(search)
         model = build_deadline_model(self.problem, self.prepared.bases, allocation.capacities, part.count,
-                                     part.deadline_min, objective="sum", scope=part.scope)
+                                     part.deadline_min, objective=objective, scope=part.scope,
+                                     square_delta_min=search.square_delta_min)
         _verify_seed(model, part)
         size = model.size()
         self.timings["model"] += perf_counter() - start
@@ -314,8 +317,8 @@ class _ParallelSearch:
         self.calls.append(log)
         try:
             if isinstance(self.session, IsolatedAmplifySession):
-                self.session.submit(dict(snapshot.capacities), part.count, part.deadline_min, "sum",
-                                    ms, self.end_at, scope=part.scope)
+                self.session.submit(dict(snapshot.capacities), part.count, part.deadline_min, objective,
+                                    ms, self.end_at, scope=part.scope, square_delta_min=search.square_delta_min)
             else:
                 self.session.submit(model, ms)
         except TimeoutError:

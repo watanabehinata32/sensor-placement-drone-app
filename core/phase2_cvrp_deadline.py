@@ -36,10 +36,13 @@ class SearchSettings:
     resolution_min: float = 1.0
     drive_cache_bytes: int = 64 * MIB
     route_cache_bytes: int = 4 * MIB
+    square_delta_min: float = 1.0  # objective="sqsum" の τ[v] の量子化幅（分）
 
     def __post_init__(self):
-        if self.objective not in {"feasibility", "sum"}:
-            raise ValueError("objective は feasibility または sum を指定してください")
+        if self.objective not in {"feasibility", "sum", "sqsum"}:
+            raise ValueError("objective は feasibility・sum・sqsum のいずれかを指定してください")
+        if not isfinite(self.square_delta_min) or self.square_delta_min <= 0:
+            raise ValueError("2乗和の量子化幅が不正です")
         if self.max_deadlines < 0 or self.retries < 0 or not 1 <= self.solver_ms <= 10_000:
             raise ValueError("探索回数・再試行回数・ソルバー時間が不正です")
         if not isfinite(self.search_seconds) or self.search_seconds < 0:
@@ -338,7 +341,7 @@ def _call_backend(solver, session, model, allocation, settings, timings, log, en
             return _bounded_call(solver, model, ms, remaining)
         answer, error_type, worker_model, actual_ms, error_category = session.solve(
             allocation.capacities, model.recovery_count, model.deadline_min, settings.objective,
-            ms, end_at, direct_bounds=direct_bounds, scope=scope,
+            ms, end_at, direct_bounds=direct_bounds, scope=scope, square_delta_min=settings.square_delta_min,
         )
         log.update(worker_model_seconds=worker_model, solver_limit_ms=actual_ms)
         if error_type is not None:
@@ -495,7 +498,7 @@ def _search_until(problem, bases, allocations, count, lower, initial, settings, 
             requested = True
             t0 = perf_counter()
             model = build_deadline_model(problem, bases, allocation.capacities, count, deadline,
-                                         objective=settings.objective)
+                                         objective=settings.objective, square_delta_min=settings.square_delta_min)
             size = model.size()
             model_seconds = perf_counter() - t0
             timings["model"] += model_seconds

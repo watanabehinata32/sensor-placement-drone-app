@@ -75,7 +75,8 @@ class MethodRegistryTest(unittest.TestCase):
 
     def test_resolve_params(self):
         self.assertEqual(methods.resolve_params('cvrp_subproblem_ae', {}),
-                         dict(search_seconds=60, solver_ms=3000, group_size=3, warmup_seconds=10, seed=0))
+                         dict(search_seconds=60, solver_ms=3000, group_size=3, warmup_seconds=10, seed=0,
+                          time_power=1, square_delta_min=1.0))
         self.assertEqual(methods.resolve_params('cvrp_subproblem_ae', {'group_size': 2})['group_size'], 2)
         with self.assertRaises(ValueError):
             methods.resolve_params('cvrp_subproblem_ae', {'group_size': 4})

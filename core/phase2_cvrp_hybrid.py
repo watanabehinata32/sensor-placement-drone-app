@@ -12,6 +12,11 @@ from .phase2_cvrp_model import TIME_TOLERANCE
 from .phase2_cvrp_subproblem import RepresentativeScorer, select_subproblems, solve_subproblem
 
 
+def subproblem_objective(search):
+    """部分問題 AE の目的。sqsum を指定したときだけ 2 乗和、それ以外は従来どおり 1 乗和（sum）。"""
+    return "sqsum" if search.objective == "sqsum" else "sum"
+
+
 @dataclass(frozen=True)
 class HybridSettings:
     search: SearchSettings = SearchSettings()
@@ -91,7 +96,7 @@ def continue_hybrid_cvrp(checkpoint: HybridCheckpoint, *, group_size=None, solve
         raise ValueError("部分問題の車両数は2または3です")
     started = perf_counter()
     settings = checkpoint.settings
-    search = replace(settings.search, objective="sum",
+    search = replace(settings.search, objective=subproblem_objective(settings.search),
                      solver_ms=settings.search.solver_ms if solver_ms is None else solver_ms)
     end_at = started + max(0, search.search_seconds - checkpoint.charged_seconds)
     prepared = checkpoint.prepared

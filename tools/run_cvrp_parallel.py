@@ -222,10 +222,13 @@ def main():
     parser.add_argument("--search-seconds", type=float, default=60)
     parser.add_argument("--warmup-seconds", type=float, default=10)
     parser.add_argument("--no-auto-repeat", action="store_true")
+    parser.add_argument("--objective", choices=("sum", "sqsum"), default="sum", help="部分問題 AE の目的（既定は従来の1乗和）")
+    parser.add_argument("--square-delta-min", type=float, default=1.0)
     args = parser.parse_args()
     if args.trials < 1 or len(set(args.cases)) != len(args.cases) or len(set(args.methods)) != len(args.methods):
         parser.error("試行数は正で、ケースと方式の指定は重複できません")
-    settings = HybridSettings(SearchSettings(objective="sum", search_seconds=args.search_seconds),
+    settings = HybridSettings(SearchSettings(objective=args.objective, search_seconds=args.search_seconds,
+                                             square_delta_min=args.square_delta_min),
                               warmup_seconds=args.warmup_seconds)
     solver = None
     if any(mode != "A" for mode in args.methods):

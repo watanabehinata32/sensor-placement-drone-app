@@ -81,7 +81,8 @@ def _trial(case, trial, settings, solver, *, direct_delta=None, local_seed=None)
             t0 = perf_counter()
             if direct_delta is None:
                 model = build_deadline_model(problem, bases, a.capacities, a.flow_upper,
-                                             a.representative_upper_min, objective=settings.objective)
+                                             a.representative_upper_min, objective=settings.objective,
+                                             square_delta_min=settings.square_delta_min)
             else:
                 model = build_direct_model(problem, bases, a.capacities, a.flow_upper, outcome.proven_lower_min,
                                            a.representative_upper_min, delta=direct_delta)
@@ -143,7 +144,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", choices=("all", *CASES), default="all")
     parser.add_argument("--backend", choices=("classical", "local", "amplify"), default="classical")
-    parser.add_argument("--objective", choices=("feasibility", "sum", "direct"), default="feasibility")
+    parser.add_argument("--objective", choices=("feasibility", "sum", "sqsum", "direct"), default="feasibility")
+    parser.add_argument("--square-delta-min", type=float, default=1.0, help="sqsum の τ[v] の量子化幅（分）")
     parser.add_argument("--delta-min", type=float, default=1.0)
     parser.add_argument("--trials", type=int)
     parser.add_argument("--seed", type=int, default=0)
@@ -157,7 +159,7 @@ def main():
     direct_delta = args.delta_min if args.objective == "direct" else None
     deadline_objective = "feasibility" if direct_delta is not None else args.objective
     settings = SearchSettings(deadline_objective, args.max_deadlines, args.retries, args.search_seconds,
-                              args.solver_ms, args.resolution_min)
+                              args.solver_ms, args.resolution_min, square_delta_min=args.square_delta_min)
     trials = args.trials if args.trials is not None else (5 if args.backend in ("amplify", "local") else 1)
     if trials < 1:
         parser.error("--trials は1以上を指定してください")

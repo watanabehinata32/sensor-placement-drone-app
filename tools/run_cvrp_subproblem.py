@@ -209,10 +209,13 @@ def main():
     parser.add_argument("--classical-slice-seconds", type=float, default=0.75)
     parser.add_argument("--include-unserved", action="store_true")
     parser.add_argument("--no-auto-10s", action="store_true")
+    parser.add_argument("--objective", choices=("sum", "sqsum"), default="sum", help="部分問題 AE の目的（既定は従来の1乗和）")
+    parser.add_argument("--square-delta-min", type=float, default=1.0)
     args = parser.parse_args()
     if args.trials < 1 or len(set(args.methods)) != len(args.methods) or len(set(args.cases)) != len(args.cases):
         parser.error("試行数は正で、方式とケースの指定は重複できません")
-    settings = HybridSettings(SearchSettings(objective="sum", search_seconds=args.search_seconds, solver_ms=args.solver_ms),
+    settings = HybridSettings(SearchSettings(objective=args.objective, search_seconds=args.search_seconds,
+                                             solver_ms=args.solver_ms, square_delta_min=args.square_delta_min),
                               args.warmup_seconds, args.classical_slice_seconds, args.include_unserved)
     solver = None
     if any(MODES[mode][1] for mode in args.methods):
@@ -234,7 +237,7 @@ def main():
                     dirty=bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()),
                     platform=platform.platform(), python=platform.python_version(), amplify_sdk=amplify.__version__,
                     amplify_account_verified=solver is not None, cases=args.cases, methods=args.methods,
-                    partial_objective="sum", deadline_policy="current scoped representative makespan",
+                    partial_objective=args.objective, deadline_policy="current scoped representative makespan",
                     settings=asdict(settings), trials=args.trials, start_seed=args.start_seed,
                     input_sha256={file: sha256((ROOT / file).read_bytes()).hexdigest() for file in INPUTS})
     _write_json(args.out / "manifest.json", manifest)

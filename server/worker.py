@@ -299,6 +299,11 @@ def _ae_failure_text(metrics, source_is_classical):
     return None
 
 
+def sum_objective(params):
+    """CVRP の sum 系（CVRP・sum／部分問題型／並行探索型）の AE 目的。time_power=2 なら 2 乗和、既定は従来の 1 乗和."""
+    return 'sqsum' if params.get('time_power') == 2 else 'sum'
+
+
 def run_cvrp_deadline(job, mon):
     from core.phase2_cvrp_ae import AmplifyDeadlineSolver
     from core.phase2_cvrp_deadline import SearchSettings, solve_deadline_cvrp
@@ -318,9 +323,10 @@ def run_cvrp_deadline(job, mon):
         settings = SearchSettings('feasibility', search_seconds=p['search_seconds'], solver_ms=p['solver_ms'])
         mon.search_stage = '直接最小化（Amplify AE）'
     else:
-        settings = SearchSettings(method['objective'], p['max_deadlines'], p['retries'], p['search_seconds'],
-                                  p['solver_ms'], p['resolution_min'])
-        mon.search_stage = f'締切探索（Amplify AE・{method["objective"]}）'
+        objective = sum_objective(p) if method['objective'] == 'sum' else method['objective']
+        settings = SearchSettings(objective, p['max_deadlines'], p['retries'], p['search_seconds'],
+                                  p['solver_ms'], p['resolution_min'], square_delta_min=p.get('square_delta_min', 1.0))
+        mon.search_stage = f'締切探索（Amplify AE・{objective}）'
     mon.stage('最大フロー・古典初期計画・下界')
     if direct:
         outcome = solve_direct_cvrp(problem, settings=settings, solver=solver, delta=p['delta_min'])
@@ -358,7 +364,7 @@ def run_cvrp_deadline(job, mon):
             model_build=s.get('model', 0.0),
             variables=metrics['max_variables'] if metrics['max_variables'] is not None else na(NOT_APPLICABLE),
             constraints=metrics['max_constraints'] if metrics['max_constraints'] is not None else na(NOT_APPLICABLE),
-            variables_note='訪問枠モデルの二値変数（直接最小化は時刻ビットを含む）。Constraint モードのため不等式のスラック変数は作らない。最大値',
+            variables_note='訪問枠モデルの二値変数（直接最小化は時刻ビット、2 乗和は τ[v] のビットを含む）。Constraint モードのため不等式のスラック変数は作らない。最大値',
             ae_improvements=ae_improvements, overlap=na(NOT_APPLICABLE),
         ),
         details=dict(error_types=metrics['error_types'], variables_by_call=metrics['variables_by_call'],
@@ -386,8 +392,9 @@ def run_cvrp_checkpoint(job, mon):
     problem = data.cvrp_problem(job['conditions'])
     preprocessing = perf_counter() - t0
     install_cvrp(mon)
-    search = SearchSettings(objective='sum', search_seconds=p['search_seconds'],
-                            solver_ms=p.get('solver_ms', SearchSettings.solver_ms))
+    search = SearchSettings(objective=sum_objective(p), search_seconds=p['search_seconds'],
+                            solver_ms=p.get('solver_ms', SearchSettings.solver_ms),
+                            square_delta_min=p.get('square_delta_min', 1.0))
     settings = HybridSettings(search, warmup_seconds=p['warmup_seconds'])
     mon.stage(f'最大フロー・古典初期計画のあと、初回古典局所探索（{p["warmup_seconds"]:g} 秒）')
     checkpoint = prepare_hybrid_checkpoint(problem, settings=settings, seed=p['seed'])
@@ -452,7 +459,7 @@ def run_cvrp_checkpoint(job, mon):
             queue=metrics['queue_seconds'] if metrics['queue_seconds'] is not None else na(NOT_MEASURED),
             variables=metrics['max_variables'] if metrics['max_variables'] is not None else na(NOT_APPLICABLE),
             constraints=metrics['max_constraints'] if metrics['max_constraints'] is not None else na(NOT_APPLICABLE),
-            variables_note=f'{group} 台の部分問題の訪問枠モデルの二値変数（Constraint モード。スラック変数なし）。最大値',
+            variables_note=f'{group} 台の部分問題の訪問枠モデルの二値変数（2 乗和は τ[v] のビットを含む。Constraint モード。スラック変数なし）。最大値',
             ae_improvements=ae_improvements, ipc=s.get('ipc', 0.0),
             overlap=s.get('ae_classical_overlap', 0.0) if method_id == 'cvrp_parallel_ae' else na(NOT_APPLICABLE),
         )

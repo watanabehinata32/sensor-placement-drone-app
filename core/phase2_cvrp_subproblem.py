@@ -184,7 +184,8 @@ def solve_subproblem(problem, bases, part, allocation, current, count, scorer, s
                      session, cache, timings, log, end_at, *, rng, classical_slice_seconds):
     model_started = perf_counter()
     model = build_deadline_model(problem, bases, allocation.capacities, part.count, part.deadline_min,
-                                 objective="sum", scope=part.scope)
+                                 objective=settings.objective, scope=part.scope,
+                                 square_delta_min=settings.square_delta_min)
     _verify_seed(model, part)
     size = model.size()
     model_seconds = perf_counter() - model_started

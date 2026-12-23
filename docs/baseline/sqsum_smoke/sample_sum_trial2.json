@@ -1,0 +1,3556 @@
+{
+  "evaluation_version": "v1.1",
+  "backend_requested": "amplify",
+  "backend_effective": "amplify",
+  "account_check": "SUCCESS",
+  "sdk": "1.7.3",
+  "sdk_constraint_check": {
+    "variables": 3,
+    "constraints": 2,
+    "quadratic_inequalities": 1
+  },
+  "commit": "d4769fcec2b57fd9a0c3ec5582c1c65a1f3b8483",
+  "environment": "macOS-26.6-arm64-arm-64bit-Mach-O",
+  "python": "3.14.8",
+  "seed": null,
+  "settings": {
+    "objective": "sum",
+    "max_deadlines": 16,
+    "retries": 1,
+    "search_seconds": 60,
+    "solver_ms": 3000,
+    "resolution_min": 1.0,
+    "drive_cache_bytes": 67108864,
+    "route_cache_bytes": 4194304,
+    "square_delta_min": 1.0,
+    "delta_min": null
+  },
+  "input_sha256": {
+    "EVALUATION.md": "659b215aed74583e0d16b6d80dfcfd24720dce7df16abf1cd8c410ee8d9efbf5",
+    "data/phase1_exact_placement.json": "cf05a26b49faa6c9647ab131d8bf49642e04145c23e187da7466f1a180e6fbdb",
+    "data/data_transformed.json": "0f9c4fc53c078eb886c71965692aac9f6143fb7ac2b3decd605dd569f4154caa",
+    "data/roads_company/scenario.json": "a3dbc8515927caa8af8ba576e095c3b392044e4c0efa6eba1f055d748438cc55",
+    "data/roads_company/road_nodes.geojson": "d8f155de683faa007c4d42e992b4405ab294a2b6ff3e528235cf150cd3417c1c",
+    "data/roads_company/road_segments.geojson": "13eb6903ea66d5a7e0e0417a6a2072fba1ec5cf52f25d3d62695abfe436cc596",
+    "data/roads_company/facilities.geojson": "bb53133f1761ae5242f898d670c91d908aa545f37e0d6abfc8f1e6dd7f8b08f3",
+    "data/roads_company/loader_config.json": "1b05713c5bcab98f177d937f33159cb9fec24a2870caf92a5ce14603b3e42c21"
+  },
+  "trials": [
+    {
+      "case": "sample",
+      "trial": 1,
+      "local_seed": null,
+      "comm_down": 18,
+      "reachable": 14,
+      "candidate_pairs": 619,
+      "representatives_by_base": {
+        "B1": 14,
+        "B2": 14,
+        "B3": 14
+      },
+      "offline_model_profiles": [
+        {
+          "spares": [],
+          "seconds": 0.02535825001541525,
+          "variables": 560,
+          "linear_terms": 2800,
+          "quadratic_terms": 12544,
+          "constraints": 95,
+          "auxiliary_variables": 0
+        },
+        {
+          "spares": [
+            0
+          ],
+          "seconds": 0.021021875028964132,
+          "variables": 616,
+          "linear_terms": 3080,
+          "quadratic_terms": 14112,
+          "constraints": 103,
+          "auxiliary_variables": 0
+        },
+        {
+          "spares": [
+            4
+          ],
+          "seconds": 0.017748915997799486,
+          "variables": 616,
+          "linear_terms": 3080,
+          "quadratic_terms": 14112,
+          "constraints": 103,
+          "auxiliary_variables": 0
+        },
+        {
+          "spares": [
+            6
+          ],
+          "seconds": 0.016325334028806537,
+          "variables": 616,
+          "linear_terms": 3080,
+          "quadratic_terms": 14112,
+          "constraints": 103,
+          "auxiliary_variables": 0
+        }
+      ],
+      "profile_seconds": 0.09851062501547858,
+      "recovery_upper": 14,
+      "max_recovery_proven": true,
+      "full_time_proven": false,
+      "representative_time_proven": false,
+      "lower_min": 110.61424436384384,
+      "capacity_lower_min": 46,
+      "slot_flow_lower_min": 110.61424436384384,
+      "full_candidate_gap_min": 24.8541936967013,
+      "best": {
+        "representative": {
+          "recovered": 14,
+          "recovery_min": 151.00508682198242,
+          "return_min": 262.1790418006885,
+          "spare_vehicle_ids": [
+            "B2-1"
+          ],
+          "violations": [],
+          "orders": {
+            "B1-1": [
+              "P06_8",
+              "P02_1",
+              "P02_7"
+            ],
+            "B1-2": [
+              "P06_2",
+              "P06_5"
+            ],
+            "B1-3": [
+              "P07_10",
+              "P06_9",
+              "P07_8"
+            ],
+            "B1-4": [
+              "P07_3"
+            ],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              "P07_12",
+              "P07_2"
+            ],
+            "B3-2": [
+              "P07_11",
+              "P07_4",
+              "P07_6"
+            ]
+          },
+          "schedule": {
+            "B1-1": [
+              {
+                "sensor": "P06_8",
+                "launch_id": "L04377",
+                "launch_min": 34.739093974667924,
+                "recovery_min": 38.74207817414834,
+                "landing_min": 39.745062373628755
+              },
+              {
+                "sensor": "P02_1",
+                "launch_id": "L00156",
+                "launch_min": 69.74506237362876,
+                "recovery_min": 77.090552179617,
+                "landing_min": 81.43604198560524
+              },
+              {
+                "sensor": "P02_7",
+                "launch_id": "L02365",
+                "launch_min": 143.96796963928185,
+                "recovery_min": 151.00508682198242,
+                "landing_min": 155.04220400468301
+              }
+            ],
+            "B1-2": [
+              {
+                "sensor": "P06_2",
+                "launch_id": "L00643",
+                "launch_min": 51.393746081449635,
+                "recovery_min": 56.35913325819623,
+                "landing_min": 58.32452043494282
+              },
+              {
+                "sensor": "P06_5",
+                "launch_id": "L03494",
+                "launch_min": 89.06296284323824,
+                "recovery_min": 92.90543245753086,
+                "landing_min": 93.7479020718235
+              }
+            ],
+            "B1-3": [
+              {
+                "sensor": "P07_10",
+                "launch_id": "L04851",
+                "launch_min": 32.83166666666667,
+                "recovery_min": 39.36327753866383,
+                "landing_min": 42.89488841066098
+              },
+              {
+                "sensor": "P06_9",
+                "launch_id": "L03386",
+                "launch_min": 78.51036288105504,
+                "recovery_min": 82.34901705606951,
+                "landing_min": 83.18767123108398
+              },
+              {
+                "sensor": "P07_8",
+                "launch_id": "L04150",
+                "launch_min": 113.18767123108398,
+                "recovery_min": 118.90461511580286,
+                "landing_min": 121.62155900052171
+              }
+            ],
+            "B1-4": [
+              {
+                "sensor": "P07_3",
+                "launch_id": "L03657",
+                "launch_min": 129.77910560369776,
+                "recovery_min": 137.5895209003442,
+                "landing_min": 142.39993619699067
+              }
+            ],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              {
+                "sensor": "P07_12",
+                "launch_id": "L05302",
+                "launch_min": 67.63166666666662,
+                "recovery_min": 76.27244861071199,
+                "landing_min": 81.91323055475735
+              },
+              {
+                "sensor": "P07_2",
+                "launch_id": "L05788",
+                "launch_min": 130.62823055475738,
+                "recovery_min": 137.4329738796297,
+                "landing_min": 141.23771720450202
+              }
+            ],
+            "B3-2": [
+              {
+                "sensor": "P07_11",
+                "launch_id": "L03660",
+                "launch_min": 58.20940849083421,
+                "recovery_min": 62.841536154620194,
+                "landing_min": 64.47366381840618
+              },
+              {
+                "sensor": "P07_4",
+                "launch_id": "L03547",
+                "launch_min": 99.82593570521779,
+                "recovery_min": 103.71296424489478,
+                "landing_min": 104.59999278457175
+              },
+              {
+                "sensor": "P07_6",
+                "launch_id": "L05302",
+                "launch_min": 134.59999278457175,
+                "recovery_min": 143.16234056842285,
+                "landing_min": 148.72468835227397
+              }
+            ]
+          }
+        },
+        "refined": {
+          "recovered": 14,
+          "recovery_min": 135.46843806054514,
+          "return_min": 257.93687612109034,
+          "spare_vehicle_ids": [
+            "B2-1"
+          ],
+          "violations": [],
+          "orders": {
+            "B1-1": [
+              "P06_8",
+              "P02_1",
+              "P02_7"
+            ],
+            "B1-2": [
+              "P06_2",
+              "P06_5"
+            ],
+            "B1-3": [
+              "P07_10",
+              "P06_9",
+              "P07_8"
+            ],
+            "B1-4": [
+              "P07_3"
+            ],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              "P07_12",
+              "P07_2"
+            ],
+            "B3-2": [
+              "P07_11",
+              "P07_4",
+              "P07_6"
+            ]
+          },
+          "schedule": {
+            "B1-1": [
+              {
+                "sensor": "P06_8",
+                "launch_id": "L00124",
+                "launch_min": 29.351666666666674,
+                "recovery_min": 33.631117879308945,
+                "landing_min": 34.91056909195121
+              },
+              {
+                "sensor": "P02_1",
+                "launch_id": "L00161",
+                "launch_min": 64.9105690919512,
+                "recovery_min": 72.93695634356104,
+                "landing_min": 77.96334359517088
+              },
+              {
+                "sensor": "P02_7",
+                "launch_id": "L01723",
+                "launch_min": 118.88459359517088,
+                "recovery_min": 127.75418963236471,
+                "landing_min": 133.62378566955854
+              }
+            ],
+            "B1-2": [
+              {
+                "sensor": "P06_2",
+                "launch_id": "L04866",
+                "launch_min": 12.773333333333333,
+                "recovery_min": 18.549979907599358,
+                "landing_min": 21.326626481865382
+              },
+              {
+                "sensor": "P06_5",
+                "launch_id": "L00577",
+                "launch_min": 51.32662648186538,
+                "recovery_min": 58.91070560054532,
+                "landing_min": 63.494784719225265
+              }
+            ],
+            "B1-3": [
+              {
+                "sensor": "P07_10",
+                "launch_id": "L00585",
+                "launch_min": 30.337916666666672,
+                "recovery_min": 39.32247144579055,
+                "landing_min": 45.30702622491442
+              },
+              {
+                "sensor": "P06_9",
+                "launch_id": "L05710",
+                "launch_min": 75.46160955824776,
+                "recovery_min": 80.17229453122276,
+                "landing_min": 81.88297950419778
+              },
+              {
+                "sensor": "P07_8",
+                "launch_id": "L04150",
+                "launch_min": 111.88297950419778,
+                "recovery_min": 117.59992338891665,
+                "landing_min": 120.31686727363551
+              }
+            ],
+            "B1-4": [
+              {
+                "sensor": "P07_3",
+                "launch_id": "L03653",
+                "launch_min": 126.70375000000003,
+                "recovery_min": 135.46843806054514,
+                "landing_min": 141.23312612109027
+              }
+            ],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              {
+                "sensor": "P07_12",
+                "launch_id": "L01997",
+                "launch_min": 67.17666666666662,
+                "recovery_min": 76.02289254422719,
+                "landing_min": 81.86911842178776
+              },
+              {
+                "sensor": "P07_2",
+                "launch_id": "L03585",
+                "launch_min": 120.5849517551211,
+                "recovery_min": 129.47115380317942,
+                "landing_min": 135.35735585123774
+              }
+            ],
+            "B3-2": [
+              {
+                "sensor": "P07_11",
+                "launch_id": "L02033",
+                "launch_min": 39.51249999999996,
+                "recovery_min": 46.59415265672838,
+                "landing_min": 50.6758053134568
+              },
+              {
+                "sensor": "P07_4",
+                "launch_id": "L03543",
+                "launch_min": 80.75497198012347,
+                "recovery_min": 84.92677340630465,
+                "landing_min": 86.09857483248581
+              },
+              {
+                "sensor": "P07_6",
+                "launch_id": "L05302",
+                "launch_min": 116.09857483248581,
+                "recovery_min": 124.6609226163369,
+                "landing_min": 130.22327040018803
+              }
+            ]
+          }
+        },
+        "solver_time_min": null
+      },
+      "best_source": "AMPLIFY_REFINED",
+      "initial": {
+        "representative": {
+          "recovered": 14,
+          "recovery_min": 192.42153670822046,
+          "return_min": 283.10741227490587,
+          "spare_vehicle_ids": [],
+          "violations": [],
+          "orders": {
+            "B1-1": [
+              "P02_1",
+              "P06_2",
+              "P06_5"
+            ],
+            "B1-2": [
+              "P06_8",
+              "P06_9",
+              "P02_7"
+            ],
+            "B1-3": [
+              "P07_10",
+              "P07_8"
+            ],
+            "B1-4": [],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              "P07_3",
+              "P07_6",
+              "P07_12"
+            ],
+            "B3-2": [
+              "P07_11",
+              "P07_4",
+              "P07_2"
+            ]
+          },
+          "schedule": {
+            "B1-1": [
+              {
+                "sensor": "P02_1",
+                "launch_id": "L00156",
+                "launch_min": 44.116830730308536,
+                "recovery_min": 51.46232053629678,
+                "landing_min": 55.80781034228502
+              },
+              {
+                "sensor": "P06_2",
+                "launch_id": "L00643",
+                "launch_min": 141.31838715404308,
+                "recovery_min": 146.28377433078967,
+                "landing_min": 148.24916150753626
+              },
+              {
+                "sensor": "P06_5",
+                "launch_id": "L03494",
+                "launch_min": 178.98760391583167,
+                "recovery_min": 182.8300735301243,
+                "landing_min": 183.67254314441692
+              }
+            ],
+            "B1-2": [
+              {
+                "sensor": "P06_8",
+                "launch_id": "L04377",
+                "launch_min": 34.739093974667924,
+                "recovery_min": 38.74207817414834,
+                "landing_min": 39.745062373628755
+              },
+              {
+                "sensor": "P06_9",
+                "launch_id": "L03386",
+                "launch_min": 76.03382726190011,
+                "recovery_min": 79.87248143691458,
+                "landing_min": 80.71113561192905
+              },
+              {
+                "sensor": "P02_7",
+                "launch_id": "L02365",
+                "launch_min": 185.3844195255199,
+                "recovery_min": 192.42153670822046,
+                "landing_min": 196.45865389092103
+              }
+            ],
+            "B1-3": [
+              {
+                "sensor": "P07_10",
+                "launch_id": "L04851",
+                "launch_min": 32.83166666666667,
+                "recovery_min": 39.36327753866383,
+                "landing_min": 42.89488841066098
+              },
+              {
+                "sensor": "P07_8",
+                "launch_id": "L04150",
+                "launch_min": 91.64048830409041,
+                "recovery_min": 97.35743218880928,
+                "landing_min": 100.07437607352814
+              }
+            ],
+            "B1-4": [],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              {
+                "sensor": "P07_3",
+                "launch_id": "L03657",
+                "launch_min": 55.91577227036435,
+                "recovery_min": 63.72618756701081,
+                "landing_min": 68.53660286365727
+              },
+              {
+                "sensor": "P07_6",
+                "launch_id": "L05302",
+                "launch_min": 106.71070846735498,
+                "recovery_min": 115.27305625120607,
+                "landing_min": 120.83540403505718
+              },
+              {
+                "sensor": "P07_12",
+                "launch_id": "L05302",
+                "launch_min": 150.8354040350572,
+                "recovery_min": 159.47618597910255,
+                "landing_min": 165.11696792314794
+              }
+            ],
+            "B3-2": [
+              {
+                "sensor": "P07_11",
+                "launch_id": "L03660",
+                "launch_min": 58.20940849083421,
+                "recovery_min": 62.841536154620194,
+                "landing_min": 64.47366381840618
+              },
+              {
+                "sensor": "P07_4",
+                "launch_id": "L03547",
+                "launch_min": 99.82593570521779,
+                "recovery_min": 103.71296424489478,
+                "landing_min": 104.59999278457175
+              },
+              {
+                "sensor": "P07_2",
+                "launch_id": "L05788",
+                "launch_min": 148.19952284721577,
+                "recovery_min": 155.0042661720881,
+                "landing_min": 158.8090094969604
+              }
+            ]
+          }
+        },
+        "refined": {
+          "recovered": 14,
+          "recovery_min": 162.67371685111576,
+          "return_min": 236.05081288830957,
+          "spare_vehicle_ids": [],
+          "violations": [],
+          "orders": {
+            "B1-1": [
+              "P02_1",
+              "P06_2",
+              "P06_5"
+            ],
+            "B1-2": [
+              "P06_8",
+              "P06_9",
+              "P02_7"
+            ],
+            "B1-3": [
+              "P07_10",
+              "P07_8"
+            ],
+            "B1-4": [],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              "P07_3",
+              "P07_6",
+              "P07_12"
+            ],
+            "B3-2": [
+              "P07_11",
+              "P07_4",
+              "P07_2"
+            ]
+          },
+          "schedule": {
+            "B1-1": [
+              {
+                "sensor": "P02_1",
+                "launch_id": "L04705",
+                "launch_min": 40.33166666666669,
+                "recovery_min": 49.1919675141032,
+                "landing_min": 55.0522683615397
+              },
+              {
+                "sensor": "P06_2",
+                "launch_id": "L04866",
+                "launch_min": 98.15726836153969,
+                "recovery_min": 103.93391493580572,
+                "landing_min": 106.71056151007174
+              },
+              {
+                "sensor": "P06_5",
+                "launch_id": "L00577",
+                "launch_min": 136.71056151007173,
+                "recovery_min": 144.29464062875167,
+                "landing_min": 148.8787197474316
+              }
+            ],
+            "B1-2": [
+              {
+                "sensor": "P06_8",
+                "launch_id": "L00125",
+                "launch_min": 29.710000000000004,
+                "recovery_min": 33.863791310835985,
+                "landing_min": 35.01758262167197
+              },
+              {
+                "sensor": "P06_9",
+                "launch_id": "L03374",
+                "launch_min": 65.06508262167198,
+                "recovery_min": 73.8037683844637,
+                "landing_min": 79.54245414725541
+              },
+              {
+                "sensor": "P02_7",
+                "launch_id": "L01723",
+                "launch_min": 153.80412081392194,
+                "recovery_min": 162.67371685111576,
+                "landing_min": 168.5433128883096
+              }
+            ],
+            "B1-3": [
+              {
+                "sensor": "P07_10",
+                "launch_id": "L00585",
+                "launch_min": 30.337916666666672,
+                "recovery_min": 39.32247144579055,
+                "landing_min": 45.30702622491442
+              },
+              {
+                "sensor": "P07_8",
+                "launch_id": "L04139",
+                "launch_min": 82.00160955824775,
+                "recovery_min": 90.8911503384995,
+                "landing_min": 96.78069111875125
+              }
+            ],
+            "B1-4": [],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              {
+                "sensor": "P07_3",
+                "launch_id": "L03653",
+                "launch_min": 52.84041666666663,
+                "recovery_min": 61.60510472721174,
+                "landing_min": 67.36979278775685
+              },
+              {
+                "sensor": "P07_6",
+                "launch_id": "L01997",
+                "launch_min": 102.01354278775685,
+                "recovery_min": 110.7946954101233,
+                "landing_min": 116.57584803248974
+              },
+              {
+                "sensor": "P07_12",
+                "launch_id": "L05302",
+                "launch_min": 146.57584803248974,
+                "recovery_min": 155.2166299765351,
+                "landing_min": 160.8574119205805
+              }
+            ],
+            "B3-2": [
+              {
+                "sensor": "P07_11",
+                "launch_id": "L02034",
+                "launch_min": 39.03166666666663,
+                "recovery_min": 46.28076525726966,
+                "landing_min": 50.52986384787269
+              },
+              {
+                "sensor": "P07_4",
+                "launch_id": "L05773",
+                "launch_min": 80.52986384787269,
+                "recovery_min": 84.97916543936918,
+                "landing_min": 86.42846703086566
+              },
+              {
+                "sensor": "P07_2",
+                "launch_id": "L03585",
+                "launch_min": 116.89430036419898,
+                "recovery_min": 125.7805024122573,
+                "landing_min": 131.66670446031563
+              }
+            ]
+          }
+        },
+        "solver_time_min": null
+      },
+      "best_annealed": {
+        "representative": {
+          "recovered": 14,
+          "recovery_min": 151.00508682198242,
+          "return_min": 262.1790418006885,
+          "spare_vehicle_ids": [
+            "B2-1"
+          ],
+          "violations": [],
+          "orders": {
+            "B1-1": [
+              "P06_8",
+              "P02_1",
+              "P02_7"
+            ],
+            "B1-2": [
+              "P06_2",
+              "P06_5"
+            ],
+            "B1-3": [
+              "P07_10",
+              "P06_9",
+              "P07_8"
+            ],
+            "B1-4": [
+              "P07_3"
+            ],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              "P07_12",
+              "P07_2"
+            ],
+            "B3-2": [
+              "P07_11",
+              "P07_4",
+              "P07_6"
+            ]
+          },
+          "schedule": {
+            "B1-1": [
+              {
+                "sensor": "P06_8",
+                "launch_id": "L04377",
+                "launch_min": 34.739093974667924,
+                "recovery_min": 38.74207817414834,
+                "landing_min": 39.745062373628755
+              },
+              {
+                "sensor": "P02_1",
+                "launch_id": "L00156",
+                "launch_min": 69.74506237362876,
+                "recovery_min": 77.090552179617,
+                "landing_min": 81.43604198560524
+              },
+              {
+                "sensor": "P02_7",
+                "launch_id": "L02365",
+                "launch_min": 143.96796963928185,
+                "recovery_min": 151.00508682198242,
+                "landing_min": 155.04220400468301
+              }
+            ],
+            "B1-2": [
+              {
+                "sensor": "P06_2",
+                "launch_id": "L00643",
+                "launch_min": 51.393746081449635,
+                "recovery_min": 56.35913325819623,
+                "landing_min": 58.32452043494282
+              },
+              {
+                "sensor": "P06_5",
+                "launch_id": "L03494",
+                "launch_min": 89.06296284323824,
+                "recovery_min": 92.90543245753086,
+                "landing_min": 93.7479020718235
+              }
+            ],
+            "B1-3": [
+              {
+                "sensor": "P07_10",
+                "launch_id": "L04851",
+                "launch_min": 32.83166666666667,
+                "recovery_min": 39.36327753866383,
+                "landing_min": 42.89488841066098
+              },
+              {
+                "sensor": "P06_9",
+                "launch_id": "L03386",
+                "launch_min": 78.51036288105504,
+                "recovery_min": 82.34901705606951,
+                "landing_min": 83.18767123108398
+              },
+              {
+                "sensor": "P07_8",
+                "launch_id": "L04150",
+                "launch_min": 113.18767123108398,
+                "recovery_min": 118.90461511580286,
+                "landing_min": 121.62155900052171
+              }
+            ],
+            "B1-4": [
+              {
+                "sensor": "P07_3",
+                "launch_id": "L03657",
+                "launch_min": 129.77910560369776,
+                "recovery_min": 137.5895209003442,
+                "landing_min": 142.39993619699067
+              }
+            ],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              {
+                "sensor": "P07_12",
+                "launch_id": "L05302",
+                "launch_min": 67.63166666666662,
+                "recovery_min": 76.27244861071199,
+                "landing_min": 81.91323055475735
+              },
+              {
+                "sensor": "P07_2",
+                "launch_id": "L05788",
+                "launch_min": 130.62823055475738,
+                "recovery_min": 137.4329738796297,
+                "landing_min": 141.23771720450202
+              }
+            ],
+            "B3-2": [
+              {
+                "sensor": "P07_11",
+                "launch_id": "L03660",
+                "launch_min": 58.20940849083421,
+                "recovery_min": 62.841536154620194,
+                "landing_min": 64.47366381840618
+              },
+              {
+                "sensor": "P07_4",
+                "launch_id": "L03547",
+                "launch_min": 99.82593570521779,
+                "recovery_min": 103.71296424489478,
+                "landing_min": 104.59999278457175
+              },
+              {
+                "sensor": "P07_6",
+                "launch_id": "L05302",
+                "launch_min": 134.59999278457175,
+                "recovery_min": 143.16234056842285,
+                "landing_min": 148.72468835227397
+              }
+            ]
+          }
+        },
+        "refined": {
+          "recovered": 14,
+          "recovery_min": 135.46843806054514,
+          "return_min": 257.93687612109034,
+          "spare_vehicle_ids": [
+            "B2-1"
+          ],
+          "violations": [],
+          "orders": {
+            "B1-1": [
+              "P06_8",
+              "P02_1",
+              "P02_7"
+            ],
+            "B1-2": [
+              "P06_2",
+              "P06_5"
+            ],
+            "B1-3": [
+              "P07_10",
+              "P06_9",
+              "P07_8"
+            ],
+            "B1-4": [
+              "P07_3"
+            ],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              "P07_12",
+              "P07_2"
+            ],
+            "B3-2": [
+              "P07_11",
+              "P07_4",
+              "P07_6"
+            ]
+          },
+          "schedule": {
+            "B1-1": [
+              {
+                "sensor": "P06_8",
+                "launch_id": "L00124",
+                "launch_min": 29.351666666666674,
+                "recovery_min": 33.631117879308945,
+                "landing_min": 34.91056909195121
+              },
+              {
+                "sensor": "P02_1",
+                "launch_id": "L00161",
+                "launch_min": 64.9105690919512,
+                "recovery_min": 72.93695634356104,
+                "landing_min": 77.96334359517088
+              },
+              {
+                "sensor": "P02_7",
+                "launch_id": "L01723",
+                "launch_min": 118.88459359517088,
+                "recovery_min": 127.75418963236471,
+                "landing_min": 133.62378566955854
+              }
+            ],
+            "B1-2": [
+              {
+                "sensor": "P06_2",
+                "launch_id": "L04866",
+                "launch_min": 12.773333333333333,
+                "recovery_min": 18.549979907599358,
+                "landing_min": 21.326626481865382
+              },
+              {
+                "sensor": "P06_5",
+                "launch_id": "L00577",
+                "launch_min": 51.32662648186538,
+                "recovery_min": 58.91070560054532,
+                "landing_min": 63.494784719225265
+              }
+            ],
+            "B1-3": [
+              {
+                "sensor": "P07_10",
+                "launch_id": "L00585",
+                "launch_min": 30.337916666666672,
+                "recovery_min": 39.32247144579055,
+                "landing_min": 45.30702622491442
+              },
+              {
+                "sensor": "P06_9",
+                "launch_id": "L05710",
+                "launch_min": 75.46160955824776,
+                "recovery_min": 80.17229453122276,
+                "landing_min": 81.88297950419778
+              },
+              {
+                "sensor": "P07_8",
+                "launch_id": "L04150",
+                "launch_min": 111.88297950419778,
+                "recovery_min": 117.59992338891665,
+                "landing_min": 120.31686727363551
+              }
+            ],
+            "B1-4": [
+              {
+                "sensor": "P07_3",
+                "launch_id": "L03653",
+                "launch_min": 126.70375000000003,
+                "recovery_min": 135.46843806054514,
+                "landing_min": 141.23312612109027
+              }
+            ],
+            "B2-1": [],
+            "B2-2": [],
+            "B3-1": [
+              {
+                "sensor": "P07_12",
+                "launch_id": "L01997",
+                "launch_min": 67.17666666666662,
+                "recovery_min": 76.02289254422719,
+                "landing_min": 81.86911842178776
+              },
+              {
+                "sensor": "P07_2",
+                "launch_id": "L03585",
+                "launch_min": 120.5849517551211,
+                "recovery_min": 129.47115380317942,
+                "landing_min": 135.35735585123774
+              }
+            ],
+            "B3-2": [
+              {
+                "sensor": "P07_11",
+                "launch_id": "L02033",
+                "launch_min": 39.51249999999996,
+                "recovery_min": 46.59415265672838,
+                "landing_min": 50.6758053134568
+              },
+              {
+                "sensor": "P07_4",
+                "launch_id": "L03543",
+                "launch_min": 80.75497198012347,
+                "recovery_min": 84.92677340630465,
+                "landing_min": 86.09857483248581
+              },
+              {
+                "sensor": "P07_6",
+                "launch_id": "L05302",
+                "launch_min": 116.09857483248581,
+                "recovery_min": 124.6609226163369,
+                "landing_min": 130.22327040018803
+              }
+            ]
+          }
+        },
+        "solver_time_min": null
+      },
+      "annealing_then_dp_improvement_min": 27.205278790570617,
+      "annealed_dp_improvement_min": 15.536648761437277,
+      "allocations": [
+        {
+          "spare_vehicle_ids": [],
+          "flow_upper": 14,
+          "initial": {
+            "representative": {
+              "recovered": 14,
+              "recovery_min": 192.42153670822046,
+              "return_min": 283.10741227490587,
+              "spare_vehicle_ids": [],
+              "violations": [],
+              "orders": {
+                "B1-1": [
+                  "P02_1",
+                  "P06_2",
+                  "P06_5"
+                ],
+                "B1-2": [
+                  "P06_8",
+                  "P06_9",
+                  "P02_7"
+                ],
+                "B1-3": [
+                  "P07_10",
+                  "P07_8"
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  "P07_3",
+                  "P07_6",
+                  "P07_12"
+                ],
+                "B3-2": [
+                  "P07_11",
+                  "P07_4",
+                  "P07_2"
+                ]
+              },
+              "schedule": {
+                "B1-1": [
+                  {
+                    "sensor": "P02_1",
+                    "launch_id": "L00156",
+                    "launch_min": 44.116830730308536,
+                    "recovery_min": 51.46232053629678,
+                    "landing_min": 55.80781034228502
+                  },
+                  {
+                    "sensor": "P06_2",
+                    "launch_id": "L00643",
+                    "launch_min": 141.31838715404308,
+                    "recovery_min": 146.28377433078967,
+                    "landing_min": 148.24916150753626
+                  },
+                  {
+                    "sensor": "P06_5",
+                    "launch_id": "L03494",
+                    "launch_min": 178.98760391583167,
+                    "recovery_min": 182.8300735301243,
+                    "landing_min": 183.67254314441692
+                  }
+                ],
+                "B1-2": [
+                  {
+                    "sensor": "P06_8",
+                    "launch_id": "L04377",
+                    "launch_min": 34.739093974667924,
+                    "recovery_min": 38.74207817414834,
+                    "landing_min": 39.745062373628755
+                  },
+                  {
+                    "sensor": "P06_9",
+                    "launch_id": "L03386",
+                    "launch_min": 76.03382726190011,
+                    "recovery_min": 79.87248143691458,
+                    "landing_min": 80.71113561192905
+                  },
+                  {
+                    "sensor": "P02_7",
+                    "launch_id": "L02365",
+                    "launch_min": 185.3844195255199,
+                    "recovery_min": 192.42153670822046,
+                    "landing_min": 196.45865389092103
+                  }
+                ],
+                "B1-3": [
+                  {
+                    "sensor": "P07_10",
+                    "launch_id": "L04851",
+                    "launch_min": 32.83166666666667,
+                    "recovery_min": 39.36327753866383,
+                    "landing_min": 42.89488841066098
+                  },
+                  {
+                    "sensor": "P07_8",
+                    "launch_id": "L04150",
+                    "launch_min": 91.64048830409041,
+                    "recovery_min": 97.35743218880928,
+                    "landing_min": 100.07437607352814
+                  }
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  {
+                    "sensor": "P07_3",
+                    "launch_id": "L03657",
+                    "launch_min": 55.91577227036435,
+                    "recovery_min": 63.72618756701081,
+                    "landing_min": 68.53660286365727
+                  },
+                  {
+                    "sensor": "P07_6",
+                    "launch_id": "L05302",
+                    "launch_min": 106.71070846735498,
+                    "recovery_min": 115.27305625120607,
+                    "landing_min": 120.83540403505718
+                  },
+                  {
+                    "sensor": "P07_12",
+                    "launch_id": "L05302",
+                    "launch_min": 150.8354040350572,
+                    "recovery_min": 159.47618597910255,
+                    "landing_min": 165.11696792314794
+                  }
+                ],
+                "B3-2": [
+                  {
+                    "sensor": "P07_11",
+                    "launch_id": "L03660",
+                    "launch_min": 58.20940849083421,
+                    "recovery_min": 62.841536154620194,
+                    "landing_min": 64.47366381840618
+                  },
+                  {
+                    "sensor": "P07_4",
+                    "launch_id": "L03547",
+                    "launch_min": 99.82593570521779,
+                    "recovery_min": 103.71296424489478,
+                    "landing_min": 104.59999278457175
+                  },
+                  {
+                    "sensor": "P07_2",
+                    "launch_id": "L05788",
+                    "launch_min": 148.19952284721577,
+                    "recovery_min": 155.0042661720881,
+                    "landing_min": 158.8090094969604
+                  }
+                ]
+              }
+            },
+            "refined": {
+              "recovered": 14,
+              "recovery_min": 162.67371685111576,
+              "return_min": 236.05081288830957,
+              "spare_vehicle_ids": [],
+              "violations": [],
+              "orders": {
+                "B1-1": [
+                  "P02_1",
+                  "P06_2",
+                  "P06_5"
+                ],
+                "B1-2": [
+                  "P06_8",
+                  "P06_9",
+                  "P02_7"
+                ],
+                "B1-3": [
+                  "P07_10",
+                  "P07_8"
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  "P07_3",
+                  "P07_6",
+                  "P07_12"
+                ],
+                "B3-2": [
+                  "P07_11",
+                  "P07_4",
+                  "P07_2"
+                ]
+              },
+              "schedule": {
+                "B1-1": [
+                  {
+                    "sensor": "P02_1",
+                    "launch_id": "L04705",
+                    "launch_min": 40.33166666666669,
+                    "recovery_min": 49.1919675141032,
+                    "landing_min": 55.0522683615397
+                  },
+                  {
+                    "sensor": "P06_2",
+                    "launch_id": "L04866",
+                    "launch_min": 98.15726836153969,
+                    "recovery_min": 103.93391493580572,
+                    "landing_min": 106.71056151007174
+                  },
+                  {
+                    "sensor": "P06_5",
+                    "launch_id": "L00577",
+                    "launch_min": 136.71056151007173,
+                    "recovery_min": 144.29464062875167,
+                    "landing_min": 148.8787197474316
+                  }
+                ],
+                "B1-2": [
+                  {
+                    "sensor": "P06_8",
+                    "launch_id": "L00125",
+                    "launch_min": 29.710000000000004,
+                    "recovery_min": 33.863791310835985,
+                    "landing_min": 35.01758262167197
+                  },
+                  {
+                    "sensor": "P06_9",
+                    "launch_id": "L03374",
+                    "launch_min": 65.06508262167198,
+                    "recovery_min": 73.8037683844637,
+                    "landing_min": 79.54245414725541
+                  },
+                  {
+                    "sensor": "P02_7",
+                    "launch_id": "L01723",
+                    "launch_min": 153.80412081392194,
+                    "recovery_min": 162.67371685111576,
+                    "landing_min": 168.5433128883096
+                  }
+                ],
+                "B1-3": [
+                  {
+                    "sensor": "P07_10",
+                    "launch_id": "L00585",
+                    "launch_min": 30.337916666666672,
+                    "recovery_min": 39.32247144579055,
+                    "landing_min": 45.30702622491442
+                  },
+                  {
+                    "sensor": "P07_8",
+                    "launch_id": "L04139",
+                    "launch_min": 82.00160955824775,
+                    "recovery_min": 90.8911503384995,
+                    "landing_min": 96.78069111875125
+                  }
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  {
+                    "sensor": "P07_3",
+                    "launch_id": "L03653",
+                    "launch_min": 52.84041666666663,
+                    "recovery_min": 61.60510472721174,
+                    "landing_min": 67.36979278775685
+                  },
+                  {
+                    "sensor": "P07_6",
+                    "launch_id": "L01997",
+                    "launch_min": 102.01354278775685,
+                    "recovery_min": 110.7946954101233,
+                    "landing_min": 116.57584803248974
+                  },
+                  {
+                    "sensor": "P07_12",
+                    "launch_id": "L05302",
+                    "launch_min": 146.57584803248974,
+                    "recovery_min": 155.2166299765351,
+                    "landing_min": 160.8574119205805
+                  }
+                ],
+                "B3-2": [
+                  {
+                    "sensor": "P07_11",
+                    "launch_id": "L02034",
+                    "launch_min": 39.03166666666663,
+                    "recovery_min": 46.28076525726966,
+                    "landing_min": 50.52986384787269
+                  },
+                  {
+                    "sensor": "P07_4",
+                    "launch_id": "L05773",
+                    "launch_min": 80.52986384787269,
+                    "recovery_min": 84.97916543936918,
+                    "landing_min": 86.42846703086566
+                  },
+                  {
+                    "sensor": "P07_2",
+                    "launch_id": "L03585",
+                    "launch_min": 116.89430036419898,
+                    "recovery_min": 125.7805024122573,
+                    "landing_min": 131.66670446031563
+                  }
+                ]
+              }
+            },
+            "solver_time_min": null
+          },
+          "initial_representative_ub": {
+            "recovered": 14,
+            "recovery_min": 192.42153670822046,
+            "return_min": 283.10741227490587,
+            "spare_vehicle_ids": [],
+            "violations": [],
+            "orders": {
+              "B1-1": [
+                "P02_1",
+                "P06_2",
+                "P06_5"
+              ],
+              "B1-2": [
+                "P06_8",
+                "P06_9",
+                "P02_7"
+              ],
+              "B1-3": [
+                "P07_10",
+                "P07_8"
+              ],
+              "B1-4": [],
+              "B2-1": [],
+              "B2-2": [],
+              "B3-1": [
+                "P07_3",
+                "P07_6",
+                "P07_12"
+              ],
+              "B3-2": [
+                "P07_11",
+                "P07_4",
+                "P07_2"
+              ]
+            },
+            "schedule": {
+              "B1-1": [
+                {
+                  "sensor": "P02_1",
+                  "launch_id": "L00156",
+                  "launch_min": 44.116830730308536,
+                  "recovery_min": 51.46232053629678,
+                  "landing_min": 55.80781034228502
+                },
+                {
+                  "sensor": "P06_2",
+                  "launch_id": "L00643",
+                  "launch_min": 141.31838715404308,
+                  "recovery_min": 146.28377433078967,
+                  "landing_min": 148.24916150753626
+                },
+                {
+                  "sensor": "P06_5",
+                  "launch_id": "L03494",
+                  "launch_min": 178.98760391583167,
+                  "recovery_min": 182.8300735301243,
+                  "landing_min": 183.67254314441692
+                }
+              ],
+              "B1-2": [
+                {
+                  "sensor": "P06_8",
+                  "launch_id": "L04377",
+                  "launch_min": 34.739093974667924,
+                  "recovery_min": 38.74207817414834,
+                  "landing_min": 39.745062373628755
+                },
+                {
+                  "sensor": "P06_9",
+                  "launch_id": "L03386",
+                  "launch_min": 76.03382726190011,
+                  "recovery_min": 79.87248143691458,
+                  "landing_min": 80.71113561192905
+                },
+                {
+                  "sensor": "P02_7",
+                  "launch_id": "L02365",
+                  "launch_min": 185.3844195255199,
+                  "recovery_min": 192.42153670822046,
+                  "landing_min": 196.45865389092103
+                }
+              ],
+              "B1-3": [
+                {
+                  "sensor": "P07_10",
+                  "launch_id": "L04851",
+                  "launch_min": 32.83166666666667,
+                  "recovery_min": 39.36327753866383,
+                  "landing_min": 42.89488841066098
+                },
+                {
+                  "sensor": "P07_8",
+                  "launch_id": "L04150",
+                  "launch_min": 91.64048830409041,
+                  "recovery_min": 97.35743218880928,
+                  "landing_min": 100.07437607352814
+                }
+              ],
+              "B1-4": [],
+              "B2-1": [],
+              "B2-2": [],
+              "B3-1": [
+                {
+                  "sensor": "P07_3",
+                  "launch_id": "L03657",
+                  "launch_min": 55.91577227036435,
+                  "recovery_min": 63.72618756701081,
+                  "landing_min": 68.53660286365727
+                },
+                {
+                  "sensor": "P07_6",
+                  "launch_id": "L05302",
+                  "launch_min": 106.71070846735498,
+                  "recovery_min": 115.27305625120607,
+                  "landing_min": 120.83540403505718
+                },
+                {
+                  "sensor": "P07_12",
+                  "launch_id": "L05302",
+                  "launch_min": 150.8354040350572,
+                  "recovery_min": 159.47618597910255,
+                  "landing_min": 165.11696792314794
+                }
+              ],
+              "B3-2": [
+                {
+                  "sensor": "P07_11",
+                  "launch_id": "L03660",
+                  "launch_min": 58.20940849083421,
+                  "recovery_min": 62.841536154620194,
+                  "landing_min": 64.47366381840618
+                },
+                {
+                  "sensor": "P07_4",
+                  "launch_id": "L03547",
+                  "launch_min": 99.82593570521779,
+                  "recovery_min": 103.71296424489478,
+                  "landing_min": 104.59999278457175
+                },
+                {
+                  "sensor": "P07_2",
+                  "launch_id": "L05788",
+                  "launch_min": 148.19952284721577,
+                  "recovery_min": 155.0042661720881,
+                  "landing_min": 158.8090094969604
+                }
+              ]
+            }
+          },
+          "representative_ub_min": 137.5895209003442,
+          "search_floor_min": 130.37501315394456,
+          "stop_reason": "WALL_TIME_LIMIT",
+          "calls": [
+            {
+              "deadline_min": 151.51789053603216,
+              "attempt": 1,
+              "size": {
+                "variables": 560,
+                "linear_terms": 2800,
+                "quadratic_terms": 12544,
+                "constraints": 95,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.013679625000804663,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.012302667018957436,
+              "wall_seconds": 3.6078970840317197,
+              "returned": 6,
+              "rejected": 0,
+              "execution_seconds": 3.038631,
+              "queue_seconds": 0.078044,
+              "response_seconds": 3.369196,
+              "engine_version": "1.4.1+Ampere",
+              "status": "FOUND",
+              "verified": 6,
+              "reused_verified": 0,
+              "evaluation_attempts": 6,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": 151.00508682198242,
+              "refined_min": 144.5185261074304,
+              "representative_ub_min": 150.13578194404528
+            },
+            {
+              "deadline_min": 130.37501315394456,
+              "attempt": 1,
+              "size": {
+                "variables": 560,
+                "linear_terms": 2800,
+                "quadratic_terms": 12544,
+                "constraints": 95,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.014944624970667064,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.012125624984037131,
+              "wall_seconds": 3.4191869169590063,
+              "returned": 1,
+              "rejected": 1,
+              "execution_seconds": 3.058275,
+              "queue_seconds": 0.078193,
+              "response_seconds": 3.405141,
+              "engine_version": "1.4.1+Ampere",
+              "status": "NOT_FOUND",
+              "verified": 0,
+              "reused_verified": 0,
+              "evaluation_attempts": 0,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": null,
+              "refined_min": null,
+              "representative_ub_min": null
+            },
+            {
+              "deadline_min": 130.37501315394456,
+              "attempt": 2,
+              "size": {
+                "variables": 560,
+                "linear_terms": 2800,
+                "quadratic_terms": 12544,
+                "constraints": 95,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.0,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.03171866695629433,
+              "wall_seconds": 3.4309153329813853,
+              "returned": 1,
+              "rejected": 1,
+              "execution_seconds": 3.060742,
+              "queue_seconds": 0.088139,
+              "response_seconds": 3.396546,
+              "engine_version": "1.4.1+Ampere",
+              "status": "NOT_FOUND",
+              "verified": 0,
+              "reused_verified": 0,
+              "evaluation_attempts": 0,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": null,
+              "refined_min": null,
+              "representative_ub_min": null
+            },
+            {
+              "deadline_min": 140.25539754899492,
+              "attempt": 1,
+              "size": {
+                "variables": 560,
+                "linear_terms": 2800,
+                "quadratic_terms": 12544,
+                "constraints": 95,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.03389366698684171,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.02036208298522979,
+              "wall_seconds": 3.3405597909586504,
+              "returned": 2,
+              "rejected": 0,
+              "execution_seconds": 3.008815,
+              "queue_seconds": 0.09104,
+              "response_seconds": 3.317483,
+              "engine_version": "1.4.1+Ampere",
+              "status": "FOUND",
+              "verified": 2,
+              "reused_verified": 0,
+              "evaluation_attempts": 2,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": 137.5895209003442,
+              "refined_min": 135.46843806054514,
+              "representative_ub_min": 137.5895209003442
+            },
+            {
+              "deadline_min": 133.9822670271444,
+              "attempt": 1,
+              "size": {
+                "variables": 560,
+                "linear_terms": 2800,
+                "quadratic_terms": 12544,
+                "constraints": 95,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.019599709019530565,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.015360499965026975,
+              "wall_seconds": 3.41654008399928,
+              "returned": 1,
+              "rejected": 1,
+              "execution_seconds": 3.061089,
+              "queue_seconds": 0.078399,
+              "response_seconds": 3.399275,
+              "engine_version": "1.4.1+Ampere",
+              "status": "NOT_FOUND",
+              "verified": 0,
+              "reused_verified": 0,
+              "evaluation_attempts": 0,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": null,
+              "refined_min": null,
+              "representative_ub_min": null
+            },
+            {
+              "deadline_min": 133.9822670271444,
+              "attempt": 2,
+              "size": {
+                "variables": 560,
+                "linear_terms": 2800,
+                "quadratic_terms": 12544,
+                "constraints": 95,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.0,
+              "solver_limit_ms": 1395,
+              "status": "WALL_TIME_LIMIT",
+              "remote_job_status": "UNKNOWN",
+              "wall_seconds": 1.3975361249758862
+            }
+          ],
+          "best_searched": null,
+          "local_stats": {}
+        },
+        {
+          "spare_vehicle_ids": [
+            "B1-1"
+          ],
+          "flow_upper": 14,
+          "initial": {
+            "representative": {
+              "recovered": 14,
+              "recovery_min": 192.42153670822046,
+              "return_min": 283.10741227490587,
+              "spare_vehicle_ids": [
+                "B1-1"
+              ],
+              "violations": [],
+              "orders": {
+                "B1-1": [
+                  "P02_1",
+                  "P06_2",
+                  "P06_5"
+                ],
+                "B1-2": [
+                  "P06_8",
+                  "P06_9",
+                  "P02_7"
+                ],
+                "B1-3": [
+                  "P07_10",
+                  "P07_8"
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  "P07_3",
+                  "P07_6",
+                  "P07_12"
+                ],
+                "B3-2": [
+                  "P07_11",
+                  "P07_4",
+                  "P07_2"
+                ]
+              },
+              "schedule": {
+                "B1-1": [
+                  {
+                    "sensor": "P02_1",
+                    "launch_id": "L00156",
+                    "launch_min": 44.116830730308536,
+                    "recovery_min": 51.46232053629678,
+                    "landing_min": 55.80781034228502
+                  },
+                  {
+                    "sensor": "P06_2",
+                    "launch_id": "L00643",
+                    "launch_min": 141.31838715404308,
+                    "recovery_min": 146.28377433078967,
+                    "landing_min": 148.24916150753626
+                  },
+                  {
+                    "sensor": "P06_5",
+                    "launch_id": "L03494",
+                    "launch_min": 178.98760391583167,
+                    "recovery_min": 182.8300735301243,
+                    "landing_min": 183.67254314441692
+                  }
+                ],
+                "B1-2": [
+                  {
+                    "sensor": "P06_8",
+                    "launch_id": "L04377",
+                    "launch_min": 34.739093974667924,
+                    "recovery_min": 38.74207817414834,
+                    "landing_min": 39.745062373628755
+                  },
+                  {
+                    "sensor": "P06_9",
+                    "launch_id": "L03386",
+                    "launch_min": 76.03382726190011,
+                    "recovery_min": 79.87248143691458,
+                    "landing_min": 80.71113561192905
+                  },
+                  {
+                    "sensor": "P02_7",
+                    "launch_id": "L02365",
+                    "launch_min": 185.3844195255199,
+                    "recovery_min": 192.42153670822046,
+                    "landing_min": 196.45865389092103
+                  }
+                ],
+                "B1-3": [
+                  {
+                    "sensor": "P07_10",
+                    "launch_id": "L04851",
+                    "launch_min": 32.83166666666667,
+                    "recovery_min": 39.36327753866383,
+                    "landing_min": 42.89488841066098
+                  },
+                  {
+                    "sensor": "P07_8",
+                    "launch_id": "L04150",
+                    "launch_min": 91.64048830409041,
+                    "recovery_min": 97.35743218880928,
+                    "landing_min": 100.07437607352814
+                  }
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  {
+                    "sensor": "P07_3",
+                    "launch_id": "L03657",
+                    "launch_min": 55.91577227036435,
+                    "recovery_min": 63.72618756701081,
+                    "landing_min": 68.53660286365727
+                  },
+                  {
+                    "sensor": "P07_6",
+                    "launch_id": "L05302",
+                    "launch_min": 106.71070846735498,
+                    "recovery_min": 115.27305625120607,
+                    "landing_min": 120.83540403505718
+                  },
+                  {
+                    "sensor": "P07_12",
+                    "launch_id": "L05302",
+                    "launch_min": 150.8354040350572,
+                    "recovery_min": 159.47618597910255,
+                    "landing_min": 165.11696792314794
+                  }
+                ],
+                "B3-2": [
+                  {
+                    "sensor": "P07_11",
+                    "launch_id": "L03660",
+                    "launch_min": 58.20940849083421,
+                    "recovery_min": 62.841536154620194,
+                    "landing_min": 64.47366381840618
+                  },
+                  {
+                    "sensor": "P07_4",
+                    "launch_id": "L03547",
+                    "launch_min": 99.82593570521779,
+                    "recovery_min": 103.71296424489478,
+                    "landing_min": 104.59999278457175
+                  },
+                  {
+                    "sensor": "P07_2",
+                    "launch_id": "L05788",
+                    "launch_min": 148.19952284721577,
+                    "recovery_min": 155.0042661720881,
+                    "landing_min": 158.8090094969604
+                  }
+                ]
+              }
+            },
+            "refined": {
+              "recovered": 14,
+              "recovery_min": 162.67371685111576,
+              "return_min": 236.05081288830957,
+              "spare_vehicle_ids": [
+                "B1-1"
+              ],
+              "violations": [],
+              "orders": {
+                "B1-1": [
+                  "P02_1",
+                  "P06_2",
+                  "P06_5"
+                ],
+                "B1-2": [
+                  "P06_8",
+                  "P06_9",
+                  "P02_7"
+                ],
+                "B1-3": [
+                  "P07_10",
+                  "P07_8"
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  "P07_3",
+                  "P07_6",
+                  "P07_12"
+                ],
+                "B3-2": [
+                  "P07_11",
+                  "P07_4",
+                  "P07_2"
+                ]
+              },
+              "schedule": {
+                "B1-1": [
+                  {
+                    "sensor": "P02_1",
+                    "launch_id": "L04705",
+                    "launch_min": 40.33166666666669,
+                    "recovery_min": 49.1919675141032,
+                    "landing_min": 55.0522683615397
+                  },
+                  {
+                    "sensor": "P06_2",
+                    "launch_id": "L04866",
+                    "launch_min": 98.15726836153969,
+                    "recovery_min": 103.93391493580572,
+                    "landing_min": 106.71056151007174
+                  },
+                  {
+                    "sensor": "P06_5",
+                    "launch_id": "L00577",
+                    "launch_min": 136.71056151007173,
+                    "recovery_min": 144.29464062875167,
+                    "landing_min": 148.8787197474316
+                  }
+                ],
+                "B1-2": [
+                  {
+                    "sensor": "P06_8",
+                    "launch_id": "L00125",
+                    "launch_min": 29.710000000000004,
+                    "recovery_min": 33.863791310835985,
+                    "landing_min": 35.01758262167197
+                  },
+                  {
+                    "sensor": "P06_9",
+                    "launch_id": "L03374",
+                    "launch_min": 65.06508262167198,
+                    "recovery_min": 73.8037683844637,
+                    "landing_min": 79.54245414725541
+                  },
+                  {
+                    "sensor": "P02_7",
+                    "launch_id": "L01723",
+                    "launch_min": 153.80412081392194,
+                    "recovery_min": 162.67371685111576,
+                    "landing_min": 168.5433128883096
+                  }
+                ],
+                "B1-3": [
+                  {
+                    "sensor": "P07_10",
+                    "launch_id": "L00585",
+                    "launch_min": 30.337916666666672,
+                    "recovery_min": 39.32247144579055,
+                    "landing_min": 45.30702622491442
+                  },
+                  {
+                    "sensor": "P07_8",
+                    "launch_id": "L04139",
+                    "launch_min": 82.00160955824775,
+                    "recovery_min": 90.8911503384995,
+                    "landing_min": 96.78069111875125
+                  }
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  {
+                    "sensor": "P07_3",
+                    "launch_id": "L03653",
+                    "launch_min": 52.84041666666663,
+                    "recovery_min": 61.60510472721174,
+                    "landing_min": 67.36979278775685
+                  },
+                  {
+                    "sensor": "P07_6",
+                    "launch_id": "L01997",
+                    "launch_min": 102.01354278775685,
+                    "recovery_min": 110.7946954101233,
+                    "landing_min": 116.57584803248974
+                  },
+                  {
+                    "sensor": "P07_12",
+                    "launch_id": "L05302",
+                    "launch_min": 146.57584803248974,
+                    "recovery_min": 155.2166299765351,
+                    "landing_min": 160.8574119205805
+                  }
+                ],
+                "B3-2": [
+                  {
+                    "sensor": "P07_11",
+                    "launch_id": "L02034",
+                    "launch_min": 39.03166666666663,
+                    "recovery_min": 46.28076525726966,
+                    "landing_min": 50.52986384787269
+                  },
+                  {
+                    "sensor": "P07_4",
+                    "launch_id": "L05773",
+                    "launch_min": 80.52986384787269,
+                    "recovery_min": 84.97916543936918,
+                    "landing_min": 86.42846703086566
+                  },
+                  {
+                    "sensor": "P07_2",
+                    "launch_id": "L03585",
+                    "launch_min": 116.89430036419898,
+                    "recovery_min": 125.7805024122573,
+                    "landing_min": 131.66670446031563
+                  }
+                ]
+              }
+            },
+            "solver_time_min": null
+          },
+          "initial_representative_ub": {
+            "recovered": 14,
+            "recovery_min": 192.42153670822046,
+            "return_min": 283.10741227490587,
+            "spare_vehicle_ids": [
+              "B1-1"
+            ],
+            "violations": [],
+            "orders": {
+              "B1-1": [
+                "P02_1",
+                "P06_2",
+                "P06_5"
+              ],
+              "B1-2": [
+                "P06_8",
+                "P06_9",
+                "P02_7"
+              ],
+              "B1-3": [
+                "P07_10",
+                "P07_8"
+              ],
+              "B1-4": [],
+              "B2-1": [],
+              "B2-2": [],
+              "B3-1": [
+                "P07_3",
+                "P07_6",
+                "P07_12"
+              ],
+              "B3-2": [
+                "P07_11",
+                "P07_4",
+                "P07_2"
+              ]
+            },
+            "schedule": {
+              "B1-1": [
+                {
+                  "sensor": "P02_1",
+                  "launch_id": "L00156",
+                  "launch_min": 44.116830730308536,
+                  "recovery_min": 51.46232053629678,
+                  "landing_min": 55.80781034228502
+                },
+                {
+                  "sensor": "P06_2",
+                  "launch_id": "L00643",
+                  "launch_min": 141.31838715404308,
+                  "recovery_min": 146.28377433078967,
+                  "landing_min": 148.24916150753626
+                },
+                {
+                  "sensor": "P06_5",
+                  "launch_id": "L03494",
+                  "launch_min": 178.98760391583167,
+                  "recovery_min": 182.8300735301243,
+                  "landing_min": 183.67254314441692
+                }
+              ],
+              "B1-2": [
+                {
+                  "sensor": "P06_8",
+                  "launch_id": "L04377",
+                  "launch_min": 34.739093974667924,
+                  "recovery_min": 38.74207817414834,
+                  "landing_min": 39.745062373628755
+                },
+                {
+                  "sensor": "P06_9",
+                  "launch_id": "L03386",
+                  "launch_min": 76.03382726190011,
+                  "recovery_min": 79.87248143691458,
+                  "landing_min": 80.71113561192905
+                },
+                {
+                  "sensor": "P02_7",
+                  "launch_id": "L02365",
+                  "launch_min": 185.3844195255199,
+                  "recovery_min": 192.42153670822046,
+                  "landing_min": 196.45865389092103
+                }
+              ],
+              "B1-3": [
+                {
+                  "sensor": "P07_10",
+                  "launch_id": "L04851",
+                  "launch_min": 32.83166666666667,
+                  "recovery_min": 39.36327753866383,
+                  "landing_min": 42.89488841066098
+                },
+                {
+                  "sensor": "P07_8",
+                  "launch_id": "L04150",
+                  "launch_min": 91.64048830409041,
+                  "recovery_min": 97.35743218880928,
+                  "landing_min": 100.07437607352814
+                }
+              ],
+              "B1-4": [],
+              "B2-1": [],
+              "B2-2": [],
+              "B3-1": [
+                {
+                  "sensor": "P07_3",
+                  "launch_id": "L03657",
+                  "launch_min": 55.91577227036435,
+                  "recovery_min": 63.72618756701081,
+                  "landing_min": 68.53660286365727
+                },
+                {
+                  "sensor": "P07_6",
+                  "launch_id": "L05302",
+                  "launch_min": 106.71070846735498,
+                  "recovery_min": 115.27305625120607,
+                  "landing_min": 120.83540403505718
+                },
+                {
+                  "sensor": "P07_12",
+                  "launch_id": "L05302",
+                  "launch_min": 150.8354040350572,
+                  "recovery_min": 159.47618597910255,
+                  "landing_min": 165.11696792314794
+                }
+              ],
+              "B3-2": [
+                {
+                  "sensor": "P07_11",
+                  "launch_id": "L03660",
+                  "launch_min": 58.20940849083421,
+                  "recovery_min": 62.841536154620194,
+                  "landing_min": 64.47366381840618
+                },
+                {
+                  "sensor": "P07_4",
+                  "launch_id": "L03547",
+                  "launch_min": 99.82593570521779,
+                  "recovery_min": 103.71296424489478,
+                  "landing_min": 104.59999278457175
+                },
+                {
+                  "sensor": "P07_2",
+                  "launch_id": "L05788",
+                  "launch_min": 148.19952284721577,
+                  "recovery_min": 155.0042661720881,
+                  "landing_min": 158.8090094969604
+                }
+              ]
+            }
+          },
+          "representative_ub_min": 137.5895209003442,
+          "search_floor_min": 130.33579607384743,
+          "stop_reason": "WALL_TIME_LIMIT",
+          "calls": [
+            {
+              "deadline_min": 151.51789053603216,
+              "attempt": 1,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.016111459000967443,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.01554720796411857,
+              "wall_seconds": 3.302843125013169,
+              "returned": 4,
+              "rejected": 0,
+              "execution_seconds": 3.02956,
+              "queue_seconds": 0.082561,
+              "response_seconds": 3.282637,
+              "engine_version": "1.4.1+Ampere",
+              "status": "FOUND",
+              "verified": 4,
+              "reused_verified": 0,
+              "evaluation_attempts": 4,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": 151.00508682198242,
+              "refined_min": 144.5185261074304,
+              "representative_ub_min": 150.05734778385101
+            },
+            {
+              "deadline_min": 130.33579607384743,
+              "attempt": 1,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.03738295804942027,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.022232041985262185,
+              "wall_seconds": 3.3187118340283632,
+              "returned": 1,
+              "rejected": 1,
+              "execution_seconds": 3.047253,
+              "queue_seconds": 0.076931,
+              "response_seconds": 3.294161,
+              "engine_version": "1.4.1+Ampere",
+              "status": "NOT_FOUND",
+              "verified": 0,
+              "reused_verified": 0,
+              "evaluation_attempts": 0,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": null,
+              "refined_min": null,
+              "representative_ub_min": null
+            },
+            {
+              "deadline_min": 130.33579607384743,
+              "attempt": 2,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.0,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.03468904097098857,
+              "wall_seconds": 3.3399860829813406,
+              "returned": 1,
+              "rejected": 1,
+              "execution_seconds": 3.051488,
+              "queue_seconds": 0.076455,
+              "response_seconds": 3.302753,
+              "engine_version": "1.4.1+Ampere",
+              "status": "NOT_FOUND",
+              "verified": 0,
+              "reused_verified": 0,
+              "evaluation_attempts": 0,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": null,
+              "refined_min": null,
+              "representative_ub_min": null
+            },
+            {
+              "deadline_min": 140.1965719288492,
+              "attempt": 1,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.020920041017234325,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.016616292006801814,
+              "wall_seconds": 3.4282467089942656,
+              "returned": 3,
+              "rejected": 0,
+              "execution_seconds": 3.05279,
+              "queue_seconds": 0.115256,
+              "response_seconds": 3.407385,
+              "engine_version": "1.4.1+Ampere",
+              "status": "FOUND",
+              "verified": 3,
+              "reused_verified": 0,
+              "evaluation_attempts": 3,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": 137.5895209003442,
+              "refined_min": 135.46843806054514,
+              "representative_ub_min": 137.5895209003442
+            }
+          ],
+          "best_searched": null,
+          "local_stats": {}
+        },
+        {
+          "spare_vehicle_ids": [
+            "B2-1"
+          ],
+          "flow_upper": 14,
+          "initial": {
+            "representative": {
+              "recovered": 14,
+              "recovery_min": 192.42153670822046,
+              "return_min": 283.10741227490587,
+              "spare_vehicle_ids": [
+                "B2-1"
+              ],
+              "violations": [],
+              "orders": {
+                "B1-1": [
+                  "P02_1",
+                  "P06_2",
+                  "P06_5"
+                ],
+                "B1-2": [
+                  "P06_8",
+                  "P06_9",
+                  "P02_7"
+                ],
+                "B1-3": [
+                  "P07_10",
+                  "P07_8"
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  "P07_3",
+                  "P07_6",
+                  "P07_12"
+                ],
+                "B3-2": [
+                  "P07_11",
+                  "P07_4",
+                  "P07_2"
+                ]
+              },
+              "schedule": {
+                "B1-1": [
+                  {
+                    "sensor": "P02_1",
+                    "launch_id": "L00156",
+                    "launch_min": 44.116830730308536,
+                    "recovery_min": 51.46232053629678,
+                    "landing_min": 55.80781034228502
+                  },
+                  {
+                    "sensor": "P06_2",
+                    "launch_id": "L00643",
+                    "launch_min": 141.31838715404308,
+                    "recovery_min": 146.28377433078967,
+                    "landing_min": 148.24916150753626
+                  },
+                  {
+                    "sensor": "P06_5",
+                    "launch_id": "L03494",
+                    "launch_min": 178.98760391583167,
+                    "recovery_min": 182.8300735301243,
+                    "landing_min": 183.67254314441692
+                  }
+                ],
+                "B1-2": [
+                  {
+                    "sensor": "P06_8",
+                    "launch_id": "L04377",
+                    "launch_min": 34.739093974667924,
+                    "recovery_min": 38.74207817414834,
+                    "landing_min": 39.745062373628755
+                  },
+                  {
+                    "sensor": "P06_9",
+                    "launch_id": "L03386",
+                    "launch_min": 76.03382726190011,
+                    "recovery_min": 79.87248143691458,
+                    "landing_min": 80.71113561192905
+                  },
+                  {
+                    "sensor": "P02_7",
+                    "launch_id": "L02365",
+                    "launch_min": 185.3844195255199,
+                    "recovery_min": 192.42153670822046,
+                    "landing_min": 196.45865389092103
+                  }
+                ],
+                "B1-3": [
+                  {
+                    "sensor": "P07_10",
+                    "launch_id": "L04851",
+                    "launch_min": 32.83166666666667,
+                    "recovery_min": 39.36327753866383,
+                    "landing_min": 42.89488841066098
+                  },
+                  {
+                    "sensor": "P07_8",
+                    "launch_id": "L04150",
+                    "launch_min": 91.64048830409041,
+                    "recovery_min": 97.35743218880928,
+                    "landing_min": 100.07437607352814
+                  }
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  {
+                    "sensor": "P07_3",
+                    "launch_id": "L03657",
+                    "launch_min": 55.91577227036435,
+                    "recovery_min": 63.72618756701081,
+                    "landing_min": 68.53660286365727
+                  },
+                  {
+                    "sensor": "P07_6",
+                    "launch_id": "L05302",
+                    "launch_min": 106.71070846735498,
+                    "recovery_min": 115.27305625120607,
+                    "landing_min": 120.83540403505718
+                  },
+                  {
+                    "sensor": "P07_12",
+                    "launch_id": "L05302",
+                    "launch_min": 150.8354040350572,
+                    "recovery_min": 159.47618597910255,
+                    "landing_min": 165.11696792314794
+                  }
+                ],
+                "B3-2": [
+                  {
+                    "sensor": "P07_11",
+                    "launch_id": "L03660",
+                    "launch_min": 58.20940849083421,
+                    "recovery_min": 62.841536154620194,
+                    "landing_min": 64.47366381840618
+                  },
+                  {
+                    "sensor": "P07_4",
+                    "launch_id": "L03547",
+                    "launch_min": 99.82593570521779,
+                    "recovery_min": 103.71296424489478,
+                    "landing_min": 104.59999278457175
+                  },
+                  {
+                    "sensor": "P07_2",
+                    "launch_id": "L05788",
+                    "launch_min": 148.19952284721577,
+                    "recovery_min": 155.0042661720881,
+                    "landing_min": 158.8090094969604
+                  }
+                ]
+              }
+            },
+            "refined": {
+              "recovered": 14,
+              "recovery_min": 162.67371685111576,
+              "return_min": 236.05081288830957,
+              "spare_vehicle_ids": [
+                "B2-1"
+              ],
+              "violations": [],
+              "orders": {
+                "B1-1": [
+                  "P02_1",
+                  "P06_2",
+                  "P06_5"
+                ],
+                "B1-2": [
+                  "P06_8",
+                  "P06_9",
+                  "P02_7"
+                ],
+                "B1-3": [
+                  "P07_10",
+                  "P07_8"
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  "P07_3",
+                  "P07_6",
+                  "P07_12"
+                ],
+                "B3-2": [
+                  "P07_11",
+                  "P07_4",
+                  "P07_2"
+                ]
+              },
+              "schedule": {
+                "B1-1": [
+                  {
+                    "sensor": "P02_1",
+                    "launch_id": "L04705",
+                    "launch_min": 40.33166666666669,
+                    "recovery_min": 49.1919675141032,
+                    "landing_min": 55.0522683615397
+                  },
+                  {
+                    "sensor": "P06_2",
+                    "launch_id": "L04866",
+                    "launch_min": 98.15726836153969,
+                    "recovery_min": 103.93391493580572,
+                    "landing_min": 106.71056151007174
+                  },
+                  {
+                    "sensor": "P06_5",
+                    "launch_id": "L00577",
+                    "launch_min": 136.71056151007173,
+                    "recovery_min": 144.29464062875167,
+                    "landing_min": 148.8787197474316
+                  }
+                ],
+                "B1-2": [
+                  {
+                    "sensor": "P06_8",
+                    "launch_id": "L00125",
+                    "launch_min": 29.710000000000004,
+                    "recovery_min": 33.863791310835985,
+                    "landing_min": 35.01758262167197
+                  },
+                  {
+                    "sensor": "P06_9",
+                    "launch_id": "L03374",
+                    "launch_min": 65.06508262167198,
+                    "recovery_min": 73.8037683844637,
+                    "landing_min": 79.54245414725541
+                  },
+                  {
+                    "sensor": "P02_7",
+                    "launch_id": "L01723",
+                    "launch_min": 153.80412081392194,
+                    "recovery_min": 162.67371685111576,
+                    "landing_min": 168.5433128883096
+                  }
+                ],
+                "B1-3": [
+                  {
+                    "sensor": "P07_10",
+                    "launch_id": "L00585",
+                    "launch_min": 30.337916666666672,
+                    "recovery_min": 39.32247144579055,
+                    "landing_min": 45.30702622491442
+                  },
+                  {
+                    "sensor": "P07_8",
+                    "launch_id": "L04139",
+                    "launch_min": 82.00160955824775,
+                    "recovery_min": 90.8911503384995,
+                    "landing_min": 96.78069111875125
+                  }
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  {
+                    "sensor": "P07_3",
+                    "launch_id": "L03653",
+                    "launch_min": 52.84041666666663,
+                    "recovery_min": 61.60510472721174,
+                    "landing_min": 67.36979278775685
+                  },
+                  {
+                    "sensor": "P07_6",
+                    "launch_id": "L01997",
+                    "launch_min": 102.01354278775685,
+                    "recovery_min": 110.7946954101233,
+                    "landing_min": 116.57584803248974
+                  },
+                  {
+                    "sensor": "P07_12",
+                    "launch_id": "L05302",
+                    "launch_min": 146.57584803248974,
+                    "recovery_min": 155.2166299765351,
+                    "landing_min": 160.8574119205805
+                  }
+                ],
+                "B3-2": [
+                  {
+                    "sensor": "P07_11",
+                    "launch_id": "L02034",
+                    "launch_min": 39.03166666666663,
+                    "recovery_min": 46.28076525726966,
+                    "landing_min": 50.52986384787269
+                  },
+                  {
+                    "sensor": "P07_4",
+                    "launch_id": "L05773",
+                    "launch_min": 80.52986384787269,
+                    "recovery_min": 84.97916543936918,
+                    "landing_min": 86.42846703086566
+                  },
+                  {
+                    "sensor": "P07_2",
+                    "launch_id": "L03585",
+                    "launch_min": 116.89430036419898,
+                    "recovery_min": 125.7805024122573,
+                    "landing_min": 131.66670446031563
+                  }
+                ]
+              }
+            },
+            "solver_time_min": null
+          },
+          "initial_representative_ub": {
+            "recovered": 14,
+            "recovery_min": 192.42153670822046,
+            "return_min": 283.10741227490587,
+            "spare_vehicle_ids": [
+              "B2-1"
+            ],
+            "violations": [],
+            "orders": {
+              "B1-1": [
+                "P02_1",
+                "P06_2",
+                "P06_5"
+              ],
+              "B1-2": [
+                "P06_8",
+                "P06_9",
+                "P02_7"
+              ],
+              "B1-3": [
+                "P07_10",
+                "P07_8"
+              ],
+              "B1-4": [],
+              "B2-1": [],
+              "B2-2": [],
+              "B3-1": [
+                "P07_3",
+                "P07_6",
+                "P07_12"
+              ],
+              "B3-2": [
+                "P07_11",
+                "P07_4",
+                "P07_2"
+              ]
+            },
+            "schedule": {
+              "B1-1": [
+                {
+                  "sensor": "P02_1",
+                  "launch_id": "L00156",
+                  "launch_min": 44.116830730308536,
+                  "recovery_min": 51.46232053629678,
+                  "landing_min": 55.80781034228502
+                },
+                {
+                  "sensor": "P06_2",
+                  "launch_id": "L00643",
+                  "launch_min": 141.31838715404308,
+                  "recovery_min": 146.28377433078967,
+                  "landing_min": 148.24916150753626
+                },
+                {
+                  "sensor": "P06_5",
+                  "launch_id": "L03494",
+                  "launch_min": 178.98760391583167,
+                  "recovery_min": 182.8300735301243,
+                  "landing_min": 183.67254314441692
+                }
+              ],
+              "B1-2": [
+                {
+                  "sensor": "P06_8",
+                  "launch_id": "L04377",
+                  "launch_min": 34.739093974667924,
+                  "recovery_min": 38.74207817414834,
+                  "landing_min": 39.745062373628755
+                },
+                {
+                  "sensor": "P06_9",
+                  "launch_id": "L03386",
+                  "launch_min": 76.03382726190011,
+                  "recovery_min": 79.87248143691458,
+                  "landing_min": 80.71113561192905
+                },
+                {
+                  "sensor": "P02_7",
+                  "launch_id": "L02365",
+                  "launch_min": 185.3844195255199,
+                  "recovery_min": 192.42153670822046,
+                  "landing_min": 196.45865389092103
+                }
+              ],
+              "B1-3": [
+                {
+                  "sensor": "P07_10",
+                  "launch_id": "L04851",
+                  "launch_min": 32.83166666666667,
+                  "recovery_min": 39.36327753866383,
+                  "landing_min": 42.89488841066098
+                },
+                {
+                  "sensor": "P07_8",
+                  "launch_id": "L04150",
+                  "launch_min": 91.64048830409041,
+                  "recovery_min": 97.35743218880928,
+                  "landing_min": 100.07437607352814
+                }
+              ],
+              "B1-4": [],
+              "B2-1": [],
+              "B2-2": [],
+              "B3-1": [
+                {
+                  "sensor": "P07_3",
+                  "launch_id": "L03657",
+                  "launch_min": 55.91577227036435,
+                  "recovery_min": 63.72618756701081,
+                  "landing_min": 68.53660286365727
+                },
+                {
+                  "sensor": "P07_6",
+                  "launch_id": "L05302",
+                  "launch_min": 106.71070846735498,
+                  "recovery_min": 115.27305625120607,
+                  "landing_min": 120.83540403505718
+                },
+                {
+                  "sensor": "P07_12",
+                  "launch_id": "L05302",
+                  "launch_min": 150.8354040350572,
+                  "recovery_min": 159.47618597910255,
+                  "landing_min": 165.11696792314794
+                }
+              ],
+              "B3-2": [
+                {
+                  "sensor": "P07_11",
+                  "launch_id": "L03660",
+                  "launch_min": 58.20940849083421,
+                  "recovery_min": 62.841536154620194,
+                  "landing_min": 64.47366381840618
+                },
+                {
+                  "sensor": "P07_4",
+                  "launch_id": "L03547",
+                  "launch_min": 99.82593570521779,
+                  "recovery_min": 103.71296424489478,
+                  "landing_min": 104.59999278457175
+                },
+                {
+                  "sensor": "P07_2",
+                  "launch_id": "L05788",
+                  "launch_min": 148.19952284721577,
+                  "recovery_min": 155.0042661720881,
+                  "landing_min": 158.8090094969604
+                }
+              ]
+            }
+          },
+          "representative_ub_min": 137.5895209003442,
+          "search_floor_min": 130.33579607384743,
+          "stop_reason": "WALL_TIME_LIMIT",
+          "calls": [
+            {
+              "deadline_min": 151.51789053603216,
+              "attempt": 1,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.01742616598494351,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.01495695800986141,
+              "wall_seconds": 3.4026488750241697,
+              "returned": 8,
+              "rejected": 0,
+              "execution_seconds": 3.00918,
+              "queue_seconds": 0.096597,
+              "response_seconds": 3.381626,
+              "engine_version": "1.4.1+Ampere",
+              "status": "FOUND",
+              "verified": 8,
+              "reused_verified": 0,
+              "evaluation_attempts": 8,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": 151.00508682198242,
+              "refined_min": 135.46843806054514,
+              "representative_ub_min": 150.05734778385101
+            },
+            {
+              "deadline_min": 130.33579607384743,
+              "attempt": 1,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.03769020899198949,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.02092366700526327,
+              "wall_seconds": 3.5063059169915505,
+              "returned": 1,
+              "rejected": 1,
+              "execution_seconds": 3.034831,
+              "queue_seconds": 0.079937,
+              "response_seconds": 3.483196,
+              "engine_version": "1.4.1+Ampere",
+              "status": "NOT_FOUND",
+              "verified": 0,
+              "reused_verified": 0,
+              "evaluation_attempts": 0,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": null,
+              "refined_min": null,
+              "representative_ub_min": null
+            },
+            {
+              "deadline_min": 130.33579607384743,
+              "attempt": 2,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.0,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.03615470801014453,
+              "wall_seconds": 3.3393554999493062,
+              "returned": 1,
+              "rejected": 1,
+              "execution_seconds": 3.044037,
+              "queue_seconds": 0.080683,
+              "response_seconds": 3.300981,
+              "engine_version": "1.4.1+Ampere",
+              "status": "NOT_FOUND",
+              "verified": 0,
+              "reused_verified": 0,
+              "evaluation_attempts": 0,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": null,
+              "refined_min": null,
+              "representative_ub_min": null
+            },
+            {
+              "deadline_min": 140.1965719288492,
+              "attempt": 1,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.020009999978356063,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.015861332998611033,
+              "wall_seconds": 3.404087500006426,
+              "returned": 3,
+              "rejected": 0,
+              "execution_seconds": 3.091513,
+              "queue_seconds": 0.106904,
+              "response_seconds": 3.38431,
+              "engine_version": "1.4.1+Ampere",
+              "status": "FOUND",
+              "verified": 3,
+              "reused_verified": 0,
+              "evaluation_attempts": 3,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": 137.5895209003442,
+              "refined_min": 135.46843806054514,
+              "representative_ub_min": 137.5895209003442
+            }
+          ],
+          "best_searched": null,
+          "local_stats": {}
+        },
+        {
+          "spare_vehicle_ids": [
+            "B3-1"
+          ],
+          "flow_upper": 14,
+          "initial": {
+            "representative": {
+              "recovered": 14,
+              "recovery_min": 192.42153670822046,
+              "return_min": 283.10741227490587,
+              "spare_vehicle_ids": [
+                "B3-1"
+              ],
+              "violations": [],
+              "orders": {
+                "B1-1": [
+                  "P02_1",
+                  "P06_2",
+                  "P06_5"
+                ],
+                "B1-2": [
+                  "P06_8",
+                  "P06_9",
+                  "P02_7"
+                ],
+                "B1-3": [
+                  "P07_10",
+                  "P07_8"
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  "P07_3",
+                  "P07_6",
+                  "P07_12"
+                ],
+                "B3-2": [
+                  "P07_11",
+                  "P07_4",
+                  "P07_2"
+                ]
+              },
+              "schedule": {
+                "B1-1": [
+                  {
+                    "sensor": "P02_1",
+                    "launch_id": "L00156",
+                    "launch_min": 44.116830730308536,
+                    "recovery_min": 51.46232053629678,
+                    "landing_min": 55.80781034228502
+                  },
+                  {
+                    "sensor": "P06_2",
+                    "launch_id": "L00643",
+                    "launch_min": 141.31838715404308,
+                    "recovery_min": 146.28377433078967,
+                    "landing_min": 148.24916150753626
+                  },
+                  {
+                    "sensor": "P06_5",
+                    "launch_id": "L03494",
+                    "launch_min": 178.98760391583167,
+                    "recovery_min": 182.8300735301243,
+                    "landing_min": 183.67254314441692
+                  }
+                ],
+                "B1-2": [
+                  {
+                    "sensor": "P06_8",
+                    "launch_id": "L04377",
+                    "launch_min": 34.739093974667924,
+                    "recovery_min": 38.74207817414834,
+                    "landing_min": 39.745062373628755
+                  },
+                  {
+                    "sensor": "P06_9",
+                    "launch_id": "L03386",
+                    "launch_min": 76.03382726190011,
+                    "recovery_min": 79.87248143691458,
+                    "landing_min": 80.71113561192905
+                  },
+                  {
+                    "sensor": "P02_7",
+                    "launch_id": "L02365",
+                    "launch_min": 185.3844195255199,
+                    "recovery_min": 192.42153670822046,
+                    "landing_min": 196.45865389092103
+                  }
+                ],
+                "B1-3": [
+                  {
+                    "sensor": "P07_10",
+                    "launch_id": "L04851",
+                    "launch_min": 32.83166666666667,
+                    "recovery_min": 39.36327753866383,
+                    "landing_min": 42.89488841066098
+                  },
+                  {
+                    "sensor": "P07_8",
+                    "launch_id": "L04150",
+                    "launch_min": 91.64048830409041,
+                    "recovery_min": 97.35743218880928,
+                    "landing_min": 100.07437607352814
+                  }
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  {
+                    "sensor": "P07_3",
+                    "launch_id": "L03657",
+                    "launch_min": 55.91577227036435,
+                    "recovery_min": 63.72618756701081,
+                    "landing_min": 68.53660286365727
+                  },
+                  {
+                    "sensor": "P07_6",
+                    "launch_id": "L05302",
+                    "launch_min": 106.71070846735498,
+                    "recovery_min": 115.27305625120607,
+                    "landing_min": 120.83540403505718
+                  },
+                  {
+                    "sensor": "P07_12",
+                    "launch_id": "L05302",
+                    "launch_min": 150.8354040350572,
+                    "recovery_min": 159.47618597910255,
+                    "landing_min": 165.11696792314794
+                  }
+                ],
+                "B3-2": [
+                  {
+                    "sensor": "P07_11",
+                    "launch_id": "L03660",
+                    "launch_min": 58.20940849083421,
+                    "recovery_min": 62.841536154620194,
+                    "landing_min": 64.47366381840618
+                  },
+                  {
+                    "sensor": "P07_4",
+                    "launch_id": "L03547",
+                    "launch_min": 99.82593570521779,
+                    "recovery_min": 103.71296424489478,
+                    "landing_min": 104.59999278457175
+                  },
+                  {
+                    "sensor": "P07_2",
+                    "launch_id": "L05788",
+                    "launch_min": 148.19952284721577,
+                    "recovery_min": 155.0042661720881,
+                    "landing_min": 158.8090094969604
+                  }
+                ]
+              }
+            },
+            "refined": {
+              "recovered": 14,
+              "recovery_min": 162.67371685111576,
+              "return_min": 236.05081288830957,
+              "spare_vehicle_ids": [
+                "B3-1"
+              ],
+              "violations": [],
+              "orders": {
+                "B1-1": [
+                  "P02_1",
+                  "P06_2",
+                  "P06_5"
+                ],
+                "B1-2": [
+                  "P06_8",
+                  "P06_9",
+                  "P02_7"
+                ],
+                "B1-3": [
+                  "P07_10",
+                  "P07_8"
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  "P07_3",
+                  "P07_6",
+                  "P07_12"
+                ],
+                "B3-2": [
+                  "P07_11",
+                  "P07_4",
+                  "P07_2"
+                ]
+              },
+              "schedule": {
+                "B1-1": [
+                  {
+                    "sensor": "P02_1",
+                    "launch_id": "L04705",
+                    "launch_min": 40.33166666666669,
+                    "recovery_min": 49.1919675141032,
+                    "landing_min": 55.0522683615397
+                  },
+                  {
+                    "sensor": "P06_2",
+                    "launch_id": "L04866",
+                    "launch_min": 98.15726836153969,
+                    "recovery_min": 103.93391493580572,
+                    "landing_min": 106.71056151007174
+                  },
+                  {
+                    "sensor": "P06_5",
+                    "launch_id": "L00577",
+                    "launch_min": 136.71056151007173,
+                    "recovery_min": 144.29464062875167,
+                    "landing_min": 148.8787197474316
+                  }
+                ],
+                "B1-2": [
+                  {
+                    "sensor": "P06_8",
+                    "launch_id": "L00125",
+                    "launch_min": 29.710000000000004,
+                    "recovery_min": 33.863791310835985,
+                    "landing_min": 35.01758262167197
+                  },
+                  {
+                    "sensor": "P06_9",
+                    "launch_id": "L03374",
+                    "launch_min": 65.06508262167198,
+                    "recovery_min": 73.8037683844637,
+                    "landing_min": 79.54245414725541
+                  },
+                  {
+                    "sensor": "P02_7",
+                    "launch_id": "L01723",
+                    "launch_min": 153.80412081392194,
+                    "recovery_min": 162.67371685111576,
+                    "landing_min": 168.5433128883096
+                  }
+                ],
+                "B1-3": [
+                  {
+                    "sensor": "P07_10",
+                    "launch_id": "L00585",
+                    "launch_min": 30.337916666666672,
+                    "recovery_min": 39.32247144579055,
+                    "landing_min": 45.30702622491442
+                  },
+                  {
+                    "sensor": "P07_8",
+                    "launch_id": "L04139",
+                    "launch_min": 82.00160955824775,
+                    "recovery_min": 90.8911503384995,
+                    "landing_min": 96.78069111875125
+                  }
+                ],
+                "B1-4": [],
+                "B2-1": [],
+                "B2-2": [],
+                "B3-1": [
+                  {
+                    "sensor": "P07_3",
+                    "launch_id": "L03653",
+                    "launch_min": 52.84041666666663,
+                    "recovery_min": 61.60510472721174,
+                    "landing_min": 67.36979278775685
+                  },
+                  {
+                    "sensor": "P07_6",
+                    "launch_id": "L01997",
+                    "launch_min": 102.01354278775685,
+                    "recovery_min": 110.7946954101233,
+                    "landing_min": 116.57584803248974
+                  },
+                  {
+                    "sensor": "P07_12",
+                    "launch_id": "L05302",
+                    "launch_min": 146.57584803248974,
+                    "recovery_min": 155.2166299765351,
+                    "landing_min": 160.8574119205805
+                  }
+                ],
+                "B3-2": [
+                  {
+                    "sensor": "P07_11",
+                    "launch_id": "L02034",
+                    "launch_min": 39.03166666666663,
+                    "recovery_min": 46.28076525726966,
+                    "landing_min": 50.52986384787269
+                  },
+                  {
+                    "sensor": "P07_4",
+                    "launch_id": "L05773",
+                    "launch_min": 80.52986384787269,
+                    "recovery_min": 84.97916543936918,
+                    "landing_min": 86.42846703086566
+                  },
+                  {
+                    "sensor": "P07_2",
+                    "launch_id": "L03585",
+                    "launch_min": 116.89430036419898,
+                    "recovery_min": 125.7805024122573,
+                    "landing_min": 131.66670446031563
+                  }
+                ]
+              }
+            },
+            "solver_time_min": null
+          },
+          "initial_representative_ub": {
+            "recovered": 14,
+            "recovery_min": 192.42153670822046,
+            "return_min": 283.10741227490587,
+            "spare_vehicle_ids": [
+              "B3-1"
+            ],
+            "violations": [],
+            "orders": {
+              "B1-1": [
+                "P02_1",
+                "P06_2",
+                "P06_5"
+              ],
+              "B1-2": [
+                "P06_8",
+                "P06_9",
+                "P02_7"
+              ],
+              "B1-3": [
+                "P07_10",
+                "P07_8"
+              ],
+              "B1-4": [],
+              "B2-1": [],
+              "B2-2": [],
+              "B3-1": [
+                "P07_3",
+                "P07_6",
+                "P07_12"
+              ],
+              "B3-2": [
+                "P07_11",
+                "P07_4",
+                "P07_2"
+              ]
+            },
+            "schedule": {
+              "B1-1": [
+                {
+                  "sensor": "P02_1",
+                  "launch_id": "L00156",
+                  "launch_min": 44.116830730308536,
+                  "recovery_min": 51.46232053629678,
+                  "landing_min": 55.80781034228502
+                },
+                {
+                  "sensor": "P06_2",
+                  "launch_id": "L00643",
+                  "launch_min": 141.31838715404308,
+                  "recovery_min": 146.28377433078967,
+                  "landing_min": 148.24916150753626
+                },
+                {
+                  "sensor": "P06_5",
+                  "launch_id": "L03494",
+                  "launch_min": 178.98760391583167,
+                  "recovery_min": 182.8300735301243,
+                  "landing_min": 183.67254314441692
+                }
+              ],
+              "B1-2": [
+                {
+                  "sensor": "P06_8",
+                  "launch_id": "L04377",
+                  "launch_min": 34.739093974667924,
+                  "recovery_min": 38.74207817414834,
+                  "landing_min": 39.745062373628755
+                },
+                {
+                  "sensor": "P06_9",
+                  "launch_id": "L03386",
+                  "launch_min": 76.03382726190011,
+                  "recovery_min": 79.87248143691458,
+                  "landing_min": 80.71113561192905
+                },
+                {
+                  "sensor": "P02_7",
+                  "launch_id": "L02365",
+                  "launch_min": 185.3844195255199,
+                  "recovery_min": 192.42153670822046,
+                  "landing_min": 196.45865389092103
+                }
+              ],
+              "B1-3": [
+                {
+                  "sensor": "P07_10",
+                  "launch_id": "L04851",
+                  "launch_min": 32.83166666666667,
+                  "recovery_min": 39.36327753866383,
+                  "landing_min": 42.89488841066098
+                },
+                {
+                  "sensor": "P07_8",
+                  "launch_id": "L04150",
+                  "launch_min": 91.64048830409041,
+                  "recovery_min": 97.35743218880928,
+                  "landing_min": 100.07437607352814
+                }
+              ],
+              "B1-4": [],
+              "B2-1": [],
+              "B2-2": [],
+              "B3-1": [
+                {
+                  "sensor": "P07_3",
+                  "launch_id": "L03657",
+                  "launch_min": 55.91577227036435,
+                  "recovery_min": 63.72618756701081,
+                  "landing_min": 68.53660286365727
+                },
+                {
+                  "sensor": "P07_6",
+                  "launch_id": "L05302",
+                  "launch_min": 106.71070846735498,
+                  "recovery_min": 115.27305625120607,
+                  "landing_min": 120.83540403505718
+                },
+                {
+                  "sensor": "P07_12",
+                  "launch_id": "L05302",
+                  "launch_min": 150.8354040350572,
+                  "recovery_min": 159.47618597910255,
+                  "landing_min": 165.11696792314794
+                }
+              ],
+              "B3-2": [
+                {
+                  "sensor": "P07_11",
+                  "launch_id": "L03660",
+                  "launch_min": 58.20940849083421,
+                  "recovery_min": 62.841536154620194,
+                  "landing_min": 64.47366381840618
+                },
+                {
+                  "sensor": "P07_4",
+                  "launch_id": "L03547",
+                  "launch_min": 99.82593570521779,
+                  "recovery_min": 103.71296424489478,
+                  "landing_min": 104.59999278457175
+                },
+                {
+                  "sensor": "P07_2",
+                  "launch_id": "L05788",
+                  "launch_min": 148.19952284721577,
+                  "recovery_min": 155.0042661720881,
+                  "landing_min": 158.8090094969604
+                }
+              ]
+            }
+          },
+          "representative_ub_min": 137.5895209003442,
+          "search_floor_min": 130.33579607384743,
+          "stop_reason": "WALL_TIME_LIMIT",
+          "calls": [
+            {
+              "deadline_min": 151.51789053603216,
+              "attempt": 1,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.015412457985803485,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.013812875025905669,
+              "wall_seconds": 3.366246541030705,
+              "returned": 6,
+              "rejected": 0,
+              "execution_seconds": 3.016058,
+              "queue_seconds": 0.101893,
+              "response_seconds": 3.348156,
+              "engine_version": "1.4.1+Ampere",
+              "status": "FOUND",
+              "verified": 6,
+              "reused_verified": 0,
+              "evaluation_attempts": 6,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": 151.00508682198242,
+              "refined_min": 135.46843806054514,
+              "representative_ub_min": 150.05734778385101
+            },
+            {
+              "deadline_min": 130.33579607384743,
+              "attempt": 1,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.037725624977611005,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.02060737495776266,
+              "wall_seconds": 3.3547436249791645,
+              "returned": 1,
+              "rejected": 1,
+              "execution_seconds": 3.041221,
+              "queue_seconds": 0.082231,
+              "response_seconds": 3.331168,
+              "engine_version": "1.4.1+Ampere",
+              "status": "NOT_FOUND",
+              "verified": 0,
+              "reused_verified": 0,
+              "evaluation_attempts": 0,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": null,
+              "refined_min": null,
+              "representative_ub_min": null
+            },
+            {
+              "deadline_min": 130.33579607384743,
+              "attempt": 2,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.0,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.03762820805422962,
+              "wall_seconds": 3.4060397499706596,
+              "returned": 1,
+              "rejected": 1,
+              "execution_seconds": 3.046118,
+              "queue_seconds": 0.095446,
+              "response_seconds": 3.365988,
+              "engine_version": "1.4.1+Ampere",
+              "status": "NOT_FOUND",
+              "verified": 0,
+              "reused_verified": 0,
+              "evaluation_attempts": 0,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": null,
+              "refined_min": null,
+              "representative_ub_min": null
+            },
+            {
+              "deadline_min": 140.1965719288492,
+              "attempt": 1,
+              "size": {
+                "variables": 616,
+                "linear_terms": 3080,
+                "quadratic_terms": 14112,
+                "constraints": 103,
+                "auxiliary_variables": 0
+              },
+              "model_seconds": 0.019637916004285216,
+              "solver_limit_ms": 3000,
+              "worker_model_seconds": 0.01598366699181497,
+              "wall_seconds": 3.3210060829878785,
+              "returned": 2,
+              "rejected": 0,
+              "execution_seconds": 3.022711,
+              "queue_seconds": 0.07968,
+              "response_seconds": 3.301198,
+              "engine_version": "1.4.1+Ampere",
+              "status": "FOUND",
+              "verified": 2,
+              "reused_verified": 0,
+              "evaluation_attempts": 2,
+              "exact_duplicates": 0,
+              "equivalent_duplicates": 0,
+              "precheck_rejected": 0,
+              "representative_rejected": 0,
+              "refined_rejected": 0,
+              "unprocessed": 0,
+              "representative_min": 137.5895209003442,
+              "refined_min": 135.46843806054514,
+              "representative_ub_min": 137.5895209003442
+            }
+          ],
+          "best_searched": null,
+          "local_stats": {}
+        }
+      ],
+      "solve_calls": 18,
+      "verified_calls": 8,
+      "feasible_call_rate": 0.4444444444444444,
+      "stop_reason": "WALL_TIME_LIMIT",
+      "dp_cache": {
+        "drive": {
+          "entries": 40,
+          "bytes": 663664,
+          "peak_bytes": 663664,
+          "byte_limit": 67108864,
+          "hits": 38,
+          "misses": 40,
+          "evictions": 0,
+          "hit_rate": 0.48717948717948717
+        },
+        "routes": {
+          "entries": 57,
+          "bytes": 51120,
+          "peak_bytes": 51120,
+          "byte_limit": 4194304,
+          "hits": 279,
+          "misses": 57,
+          "evictions": 0,
+          "hit_rate": 0.8303571428571429
+        }
+      },
+      "candidates": {
+        "returned": 43,
+        "rejected": 9,
+        "exact_duplicates": 0,
+        "equivalent_duplicates": 0,
+        "reused_verified": 0,
+        "verified": 34,
+        "precheck_rejected": 0,
+        "representative_rejected": 0,
+        "refined_rejected": 0,
+        "unprocessed": 0
+      },
+      "process_peak_rss_bytes": {
+        "parent": 131416064,
+        "children": 109035520
+      },
+      "seconds": {
+        "preprocessing": 0.08939241600455716,
+        "wall": 60.37380141596077,
+        "base_representatives": 0.007270917005371302,
+        "max_flow": 0.0018957089632749557,
+        "initial": 0.2582999580190517,
+        "lower_bound": 0.008070916985161602,
+        "model": 0.3044344579684548,
+        "api": 59.102856875862926,
+        "candidate_ranking": 0.0018636659951880574,
+        "representative_schedule": 0.11737241456285119,
+        "dp": 0.32177407917333767,
+        "verification": 0.39524524874286726,
+        "search_wall": 60.00847016600892,
+        "search_overrun": 0.008470166008919477,
+        "dp_initial": 0.17383420804981142,
+        "dp_search": 0.14793987112352625,
+        "total": 60.2841012920253,
+        "engine": 51.714312,
+        "queue": 1.488389,
+        "response": 57.0712
+      }
+    }
+  ]
+}

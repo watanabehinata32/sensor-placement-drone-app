@@ -126,7 +126,8 @@ def _solve_in_worker(connection, solver, problem, bases):
     with connection:
         while True:
             try:
-                capacities, count, deadline, objective, solver_ms, end_at, direct_bounds, scope = connection.recv()
+                (capacities, count, deadline, objective, solver_ms, end_at, direct_bounds, scope,
+                 square_delta_min) = connection.recv()
             except EOFError:
                 return
             model_seconds = actual_ms = api_started = None
@@ -134,7 +135,7 @@ def _solve_in_worker(connection, solver, problem, bases):
                 start = perf_counter()
                 if direct_bounds is None:
                     model = build_deadline_model(problem, bases, capacities, count, deadline,
-                                                 objective=objective, scope=scope)
+                                                 objective=objective, scope=scope, square_delta_min=square_delta_min)
                 else:
                     lower, upper, delta = direct_bounds
                     model = build_direct_model(problem, bases, capacities, count, lower, upper, delta=delta)
@@ -182,7 +183,8 @@ class IsolatedAmplifySession:
         self._connection = parent
         self._process = process
 
-    def submit(self, capacities, count, deadline, objective, solver_ms, end_at, *, direct_bounds=None, scope=None):
+    def submit(self, capacities, count, deadline, objective, solver_ms, end_at, *, direct_bounds=None, scope=None,
+               square_delta_min=1.0):
         if self.request_in_flight:
             raise RuntimeError("AEジョブは同時に1件までです")
         if end_at - perf_counter() < 0.001:
@@ -193,7 +195,8 @@ class IsolatedAmplifySession:
             raise TimeoutError
         start = perf_counter()
         try:
-            self._connection.send((capacities, count, deadline, objective, solver_ms, end_at, direct_bounds, scope))
+            self._connection.send((capacities, count, deadline, objective, solver_ms, end_at, direct_bounds, scope,
+                                   square_delta_min))
         finally:
             self.ipc_seconds += perf_counter() - start
         self.api_started_at = None
@@ -224,8 +227,10 @@ class IsolatedAmplifySession:
                 return event
             self.api_started_at = event
 
-    def solve(self, capacities, count, deadline, objective, solver_ms, end_at, *, direct_bounds=None, scope=None):
-        self.submit(capacities, count, deadline, objective, solver_ms, end_at, direct_bounds=direct_bounds, scope=scope)
+    def solve(self, capacities, count, deadline, objective, solver_ms, end_at, *, direct_bounds=None, scope=None,
+              square_delta_min=1.0):
+        self.submit(capacities, count, deadline, objective, solver_ms, end_at, direct_bounds=direct_bounds, scope=scope,
+                    square_delta_min=square_delta_min)
         reply = self.poll_response(max(0.0, end_at - perf_counter()))
         if reply is None:
             raise TimeoutError

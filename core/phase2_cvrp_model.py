@@ -9,6 +9,7 @@ from amplify import ConstraintList, Model, Poly, PolyArray, VariableGenerator, e
 from .phase2_cvrp import CvrpProblem, LaunchCandidate, RepresentativeTimes, base_representative_data
 
 TIME_TOLERANCE = 1e-6  # 分
+OBJECTIVES = ("feasibility", "sum", "sqsum")
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,8 @@ class DeadlineModel:
     deadline_min: float
     time_grid: RecoveryTimeGrid | None = None
     time_bits: PolyArray | None = None
+    square_grid: "SquareSumGrid | None" = None
+    square_bits: tuple[PolyArray, ...] = ()
 
     def decode(self, values):
         """SDKのビット値から車両ID別の巡回順序を復元する。"""
@@ -148,8 +151,10 @@ class DeadlineModel:
                     linear += 1
                 elif len(key) == 2:
                     quadratic += 1
-        return dict(variables=sum(v.x.size for v in self.vehicles) + (self.time_grid.bit_count if self.time_grid else 0),
-                    linear_terms=linear, quadratic_terms=quadratic, constraints=len(self.model.constraints))
+        square = sum(bits.size for bits in self.square_bits)
+        return dict(variables=sum(v.x.size for v in self.vehicles) + (self.time_grid.bit_count if self.time_grid else 0)
+                    + square, linear_terms=linear, quadratic_terms=quadratic, constraints=len(self.model.constraints),
+                    auxiliary_variables=square)
 
 
 def representative_recovery(data, order, index=None):
@@ -163,6 +168,53 @@ def representative_recovery(data, order, index=None):
     first = route[0]
     end = times.first_launch_min[0, first] + times.recovery_offset_min[first]
     return float(end + sum(data.recovery_gap_min[s, t] for s, t in zip(route, route[1:])))
+
+
+@dataclass(frozen=True)
+class SquareSumGrid:
+    """2乗和目的の車両別補助変数 τ[v] の量子化。
+
+    τ[v] = delta × Σ_k 2^k b[v,k]（k = 0..bit_count-1）。upper_tick = ceil(D / delta) とし、
+    bit_count は upper_tick を表せる最小のビット数。τ[v] の表現範囲の最大は delta × (2^bit_count - 1) ≥ D なので、
+    締切 T[v] ≤ D を満たす任意の巡回に対し T[v] ≤ τ[v] を満たす τ[v] が必ず存在する（締切判定は量子化で変わらない）。
+    """
+
+    delta: float
+    deadline_min: float
+    upper_tick: int
+    scale_min: float  # 目的の正規化 Σ τ[v]² / scale_min（scale_min = D。D = 0 のときは 1）
+
+    @classmethod
+    def from_deadline(cls, deadline_min, delta):
+        if not isfinite(delta) or delta <= 0:
+            raise ValueError("2乗和の量子化幅が不正です")
+        step = Fraction(str(delta))
+        upper = ceil(Fraction(str(deadline_min)) / step)
+        return cls(delta, deadline_min, upper, deadline_min if deadline_min > 0 else 1.0)
+
+    @property
+    def bit_count(self):
+        return self.upper_tick.bit_length()
+
+    def minutes(self, ticks):
+        return float(Fraction(str(self.delta)) * ticks)
+
+
+def _square_sum_objective(vehicles, grid, generator, constraints):
+    """各車に τ[v] を作り、T[v] - τ[v] ≤ 0 を加え、Σ τ[v]² / scale を返す（二次）。"""
+    objective = Poly()
+    bits_by_vehicle = []
+    for v in vehicles:
+        if not v.x.size or not grid.bit_count:
+            # 未使用車は T[v] = 0。D = 0 では締切制約が T[v] ≤ 0 を課すので τ は不要。
+            continue
+        bits = generator.array("Binary", shape=(grid.bit_count,), name=f"tau_{v.vehicle_id}")
+        ticks = sum(((1 << k) * bit for k, bit in enumerate(bits)), Poly())
+        tau = grid.delta * ticks
+        constraints.append(less_equal(v.end_min - tau, 0))
+        objective += tau * tau / grid.scale_min
+        bits_by_vehicle.append(bits)
+    return objective, tuple(bits_by_vehicle)
 
 
 @dataclass(frozen=True)
@@ -190,10 +242,15 @@ def _restrict_base(data, sensors):
 
 
 def build_deadline_model(problem: CvrpProblem, bases: dict[str, BaseRepresentatives], capacities,
-                         recovery_count: int, deadline_min: float, *, objective="feasibility", scope: VisitScope | None = None) -> DeadlineModel:
-    """予備配分と D を固定して x[v,i,s]、T[v]、Constraint モデルを作る。"""
-    if objective not in {"feasibility", "sum"}:
-        raise ValueError("objective は feasibility または sum を指定してください")
+                         recovery_count: int, deadline_min: float, *, objective="feasibility", scope: VisitScope | None = None,
+                         square_delta_min: float = 1.0) -> DeadlineModel:
+    """予備配分と D を固定して x[v,i,s]、T[v]、Constraint モデルを作る。
+
+    objective: feasibility（目的なし）、sum（Σ T[v]）、sqsum（Σ τ[v]² / D、T[v] ≤ τ[v]。τ は square_delta_min 刻み）。
+    いずれも締切 T[v] ≤ D と回復数の等式は同じ。square_delta_min は sqsum のときだけ使う。
+    """
+    if objective not in OBJECTIVES:
+        raise ValueError("objective は feasibility・sum・sqsum のいずれかを指定してください")
     if not isfinite(deadline_min) or deadline_min < 0 or recovery_count < 0:
         raise ValueError("締切または回復数が不正です")
 
@@ -211,6 +268,11 @@ def build_deadline_model(problem: CvrpProblem, bases: dict[str, BaseRepresentati
         bases = {base: _restrict_base(bases[base], sensor_ids) for base in {v.base_id for v in vehicles}}
     vehicles, total_time = _build_visit_slots(vehicles, sensors, bases, capacities, recovery_count,
                                                deadline_min, generator, constraints)
+    if objective == "sqsum":
+        grid = SquareSumGrid.from_deadline(deadline_min, square_delta_min)
+        square, bits = _square_sum_objective(vehicles, grid, generator, constraints)
+        return DeadlineModel(Model(square, constraints), vehicles, recovery_count, deadline_min,
+                             square_grid=grid, square_bits=bits)
     model = Model(total_time if objective == "sum" else Poly(), constraints)
     return DeadlineModel(model, vehicles, recovery_count, deadline_min)
 
