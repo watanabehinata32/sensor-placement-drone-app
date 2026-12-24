@@ -192,6 +192,9 @@ python3 -m uvicorn server.main:app --port 8000
 - 共通の制限時間と評価時点（10・30・60・180 秒）の検証済み最良解、結果の種別（COMPLETED・TIME_LIMIT・TIMEOUT_*・VARIABLE_LIMIT など）
 - 複数試行：`python3 tools/run_evaluation.py --comparison enumeration_vs_cvrp --out runs/eval`（構成：`enumeration_vs_cvrp`・
   `territory`・`sum_vs_sqsum`・`local_vs_parallel`。`--dry-run` で一覧だけ）。試行ごとの JSON、試行一覧と集計の CSV・JSON を出力
+- ベースライン計測（構成 `baseline`。計画は [baseline_plan_2026-12.md](docs/baseline_plan_2026-12.md)）：
+  `--preflight` で計算資源・AE 接続・見積もりを確認、`--resume` で途中から再開（既存の結果は上書きしない）。
+  制限時間後の解は最終結果に使わない、AE は 1 回 3,000 ms に固定、AE の求解時間と通信・待機時間を分けて記録
 
 ## Render で公開する
 

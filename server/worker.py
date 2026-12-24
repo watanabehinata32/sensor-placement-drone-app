@@ -226,9 +226,14 @@ def solve_wrapper_factory(mon, log):
             start = perf_counter()
             try:
                 result = original(model, client, *args, **kwargs)
-            except Exception:
+            except Exception as exc:
+                from core.phase2_cvrp_ae import _error_category
                 entry['wall_seconds'] = perf_counter() - start
                 entry['error'] = True
+                entry['status'] = 'BACKEND_ERROR'
+                entry['error_type'] = type(exc).__name__
+                entry['error_category'] = _error_category(exc)
+                entry['error_message'] = str(exc)[:300]
                 log.calls.append(entry)
                 mon.ae_reply(error=True)
                 raise
@@ -236,6 +241,9 @@ def solve_wrapper_factory(mon, log):
             entry['execution_seconds'] = _seconds(getattr(result, 'execution_time', None))
             client_result = getattr(result, 'client_result', None)
             entry['queue_seconds'] = _seconds(getattr(client_result, 'queue_time_ms', None)) if client_result else None
+            entry['response_seconds'] = _seconds(getattr(result, 'response_time', None))
+            entry['engine_version'] = getattr(client_result, 'version', None) if client_result else None
+            entry['solver_limit_ms'] = limit_ms
             log.calls.append(entry)
             mon.ae_reply()
             return result

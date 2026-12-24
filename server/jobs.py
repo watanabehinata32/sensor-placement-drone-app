@@ -29,7 +29,7 @@ from server.plan_view import plan_view
 from server.settings import APP_DIR
 
 RUNS_DIR = os.path.join(APP_DIR, 'web_runs')
-INTEGRATION_VERSION = 'phase2-evaluation-unify v1'
+INTEGRATION_VERSION = 'phase2-evaluation-unify v2'
 TOLERANCE = 1e-6
 # 共通の評価時点（秒。ジョブ開始からの壁時計。評価仕様 v1.2 案 §6）
 EVAL_CHECKPOINTS = (10, 30, 60, 180)
@@ -44,6 +44,8 @@ OUTCOMES = {
     'NO_SOLUTION': '探索は終わったが、独立検証済みの計画がない',
     'CANCELLED': '利用者が中断した',
     'ERROR': '計算に失敗した',
+    'UNSUPPORTED': '方式がこの条件に対応していない（実行しない）',
+    'HARNESS_ERROR': '評価基盤の側で試行を実行できなかった',
 }
 
 
@@ -137,6 +139,7 @@ class Job:
         self.stage_history = []
         self.ae = dict(calls=0, replies=0, errors=0, in_flight=False)
         self.best = None          # 最良の検証済み計画（数値と計画）
+        self.best_within_limit = None     # 共通の制限時間までに独立検証を通った最良の計画（最終結果に採用してよいもの）
         self.bounds = None        # 準備の段階で分かった最大回復数（上界）と下界（CVRP 型）
         self.trace = []           # 最終回復時刻の推移 [{t, recovery_min, recovered}]
         self.record = None
@@ -250,9 +253,12 @@ class JobManager:
                 elif kind == 'ae':
                     job.ae = body
                 elif kind == 'best':
-                    job.best = body
                     # 時刻は計算用プロセスでの独立検証が終わった時刻。ジョブ開始からの秒にそろえる
-                    job.trace.append(dict(t=body['t'] + job.worker_offset, worker_t=body['t'],
+                    t_job = body['t'] + job.worker_offset
+                    job.best = dict(body, t_job=t_job)
+                    if job.time_limit is None or t_job <= job.time_limit + TOLERANCE:
+                        job.best_within_limit = job.best
+                    job.trace.append(dict(t=t_job, worker_t=body['t'],
                                           recovery_min=body['recovery_min'], recovered=body['recovered']))
                 elif kind == 'bounds':
                     job.bounds = body
@@ -343,6 +349,23 @@ class JobManager:
             when = '中断' if status == 'cancelled' else 'エラー発生'
             retained_note = (f'{when}時点で独立検証を通っていた最良の計画を保持しています（サーバー本体でも再検証済み）'
                              if plan else f'{when}時点で独立検証を通った計画はありませんでした')
+        # 共通の制限時間（評価仕様 v1.2 案 §6）：制限時間より後に独立検証を通った解は最終結果に採用しない。
+        # 猶予（後処理・記録保存のため）の間に見つかった解は after_limit に参考として残すだけ
+        after_limit = None
+        if job.time_limit is not None and job.best is not None \
+                and job.best.get('t_job', 0.0) > job.time_limit + TOLERANCE:
+            after_limit = dict(recovered=job.best['recovered'], recovery_min=job.best['recovery_min'],
+                               t=job.best['t_job'], note='制限時間より後に独立検証を通った解（参考。最終結果・評価時点には使わない）')
+            within = job.best_within_limit
+            plan = within['plan'] if within else None
+            extra = []
+            result = dict(result, plan=plan, recovered=None, recovery_min=None,
+                          source=(dict(code='AT_TIME_LIMIT', label='制限時間までに独立検証を通った最良計画',
+                                       annealing=None, search_phase=within.get('search_phase'),
+                                       ae_call=within.get('ae_call')) if within else None)) \
+                if result is not None else None
+            retained_note = ('制限時間までに独立検証を通った最良の計画を最終結果にしています（制限時間より後の解は採用しない）'
+                             if plan else '制限時間までに独立検証を通った計画はありませんでした')
         verify_started = time.perf_counter()
         view = plan_view(conditions, plan, extra) if plan else None
         server_verification = time.perf_counter() - verify_started
@@ -405,7 +428,7 @@ class JobManager:
                                                          annealing=None) if plan else None),
             ae_failure=(result or {}).get('ae_failure'), stop_reason=(result or {}).get('stop_reason'),
             initial=initial, checkpoint=(result or {}).get('checkpoint'), improvement_min=improvement,
-            worker_check=worker_check, retained_note=retained_note, cancel=cancel,
+            worker_check=worker_check, retained_note=retained_note, cancel=cancel, after_limit=after_limit,
             error=(error or {}).get('message') if error else None,
             spares=view['spares'] if view else [],
         )
@@ -426,6 +449,11 @@ class JobManager:
                 code = 'TIME_LIMIT'
             else:
                 code = 'COMPLETED'
+            outcome = dict(code=code, label=OUTCOMES[code])
+        if job.time_limit is not None and outcome.get('code') in ('COMPLETED', 'TIME_LIMIT', 'TIMEOUT_NO_SOLUTION') \
+                and (after_limit is not None or (job.finished_elapsed or 0.0) > job.time_limit + 1.0):
+            # 探索が制限時間内に終わらなかった（制限時間到達）。解の有無で分ける（求解失敗とは区別する）
+            code = 'TIME_LIMIT' if plan else 'TIMEOUT_NO_SOLUTION'
             outcome = dict(code=code, label=OUTCOMES[code])
         events = sorted(job.trace, key=lambda e: e['t'])
         evaluation = dict(
@@ -505,6 +533,61 @@ def _thinned(candidates):
     return sum(by_base.values()) if by_base else None
 
 
+def ae_calls(record):
+    """記録に残っている AE 呼び出しごとの記録（方式ごとに置き場所が違うのをまとめる）."""
+    details = record.get('details') or {}
+    calls = list(details.get('amplify_calls') or [])
+    if isinstance(details.get('calls'), list):
+        calls += [c for c in details['calls'] if isinstance(c, dict)]
+    for allocation in details.get('allocations') or []:
+        calls += [c for c in (allocation.get('calls') or []) if isinstance(c, dict)]
+    return calls
+
+
+def ae_timing(record):
+    """AE の求解時間と、通信・待機時間を分けて集計する.
+
+    execution … AE 側の求解時間（Amplify の execution_time）
+    queue     … AE 側のキュー待ち（client_result.queue_time_ms。取れたときだけ）
+    wall      … 手元から見た 1 回の呼び出しの往復（投入〜応答受信。時間切れ・失敗の呼び出しも含む）
+    comm_wait … wall − execution（通信・キュー待ち・サーバー側の前後処理。求解時間が取れた呼び出しだけ）
+    """
+    calls = [c for c in ae_calls(record) if c.get('remote_job_status') != 'NOT_DISPATCHED'
+             and (c.get('wall_seconds') is not None or c.get('error') or c.get('status'))]
+
+    def total(values):
+        values = [v for v in values if isinstance(v, (int, float))]
+        return sum(values) if values else None
+    paired = [c for c in calls if isinstance(c.get('wall_seconds'), (int, float))
+              and isinstance(c.get('execution_seconds'), (int, float))]
+    errors = [c for c in calls if c.get('error') or c.get('status') == 'BACKEND_ERROR']
+    timeouts = [c for c in calls if c.get('status') == 'WALL_TIME_LIMIT']
+    categories = sorted({str(c.get('error_category') or c.get('error_type') or 'UNCLASSIFIED') for c in errors})
+    versions = sorted({str(c.get('engine_version')) for c in calls if c.get('engine_version')})
+    return dict(calls=len(calls), execution=total(c.get('execution_seconds') for c in calls),
+                queue=total(c.get('queue_seconds') for c in calls), wall=total(c.get('wall_seconds') for c in calls),
+                comm_wait=total(c['wall_seconds'] - c['execution_seconds'] for c in paired),
+                errors=len(errors), error_categories=categories, timeouts=len(timeouts), engine_versions=versions)
+
+
+def _ae(key):
+    def get(record):
+        value = ae_timing(record)[key]
+        return ';'.join(value) if isinstance(value, list) else value
+    return get
+
+
+def _success_at_limit(record):
+    """求解成功（評価仕様 v1.2 案 §7）：制限時間までに、最大回復数を達成した独立検証済みの計画があった."""
+    rows = (record.get('evaluation') or {}).get('checkpoints') or []
+    limit = (record.get('evaluation') or {}).get('time_limit')
+    evaluated = [c for c in rows if c.get('status') != 'not_evaluated']
+    if limit is None or not evaluated:
+        return None
+    last = max(evaluated, key=lambda c: c['t'])
+    return bool(last.get('status') == 'solution' and last.get('max_recovery_proven'))
+
+
 CSV_FIELDS = tuple([
     ('run_id', lambda r: r['run_id']), ('status', lambda r: r['status']),
     ('case', lambda r: (r.get('case') or {}).get('id', 'custom')), ('condition_key', lambda r: r['condition_key']),
@@ -540,6 +623,17 @@ CSV_FIELDS = tuple([
 )] + [
 
     ('ae_failure', lambda r: r['summary'].get('ae_failure')), ('created_at', lambda r: r['created_at']),
+    # ここから phase2-evaluation-unify v2（ベースライン計測）で追加した列（既存の列の順は変えない）
+    ('success_at_limit', _success_at_limit),
+    ('annealing_source', lambda r: ((r['summary'].get('source') or {}).get('annealing'))),
+    ('after_limit_recovery_min', lambda r: (r['summary'].get('after_limit') or {}).get('recovery_min')),
+    ('ae_dispatched', _ae('calls')), ('ae_execution_seconds', _ae('execution')), ('ae_queue_seconds', _ae('queue')),
+    ('ae_wall_seconds', _ae('wall')), ('ae_comm_wait_seconds', _ae('comm_wait')),
+    ('ae_errors', _ae('errors')), ('ae_error_categories', _ae('error_categories')),
+    ('ae_timeouts', _ae('timeouts')), ('ae_engine_versions', _ae('engine_versions')),
+    ('variant', lambda r: (r.get('trial') or {}).get('variant')),
+    ('trial', lambda r: (r.get('trial') or {}).get('trial')),
+    ('finished_at', lambda r: r.get('finished_at')),
 ])
 
 
