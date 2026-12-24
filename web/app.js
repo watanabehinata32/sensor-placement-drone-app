@@ -475,9 +475,16 @@ function bases() {
   return state.data.sample.bases.map((b) => ({ ...b, vehicles: +$(`base-${b.base_id}`).value }));
 }
 
-function damageKey() {
-  return JSON.stringify([[...state.closed].sort(), [...state.down].sort(), bases()]);
+// 結果を出したときの条件の鍵。被害・車の台数だけでなく、充電時間・内蔵飛行回数・終わりの数え方・担当範囲も含める
+// （どれかを変えたら、表示中の結果は前の条件のものだと「計算し直して」で知らせる）
+function conditionParts() {
+  return {
+    damage: [[...state.closed].sort(), [...state.down].sort()], bases: bases(),
+    fleet: fleetValues(), end_mode: endMode(), territory: territoryOn(),
+  };
 }
+function damageKey() { return JSON.stringify(conditionParts()); }
+const CONDITION_LABELS = { damage: '被害', bases: '車の台数', fleet: '充電時間・内蔵飛行回数', end_mode: '終わりの数え方', territory: '担当範囲' };
 
 // 被害が変わったら: 対応不能の判定をサーバーに頼み、地図と数を描き直す
 let preprocessTimer = null;
@@ -514,8 +521,17 @@ function phase2Request() {
   return {
     closed: [...state.closed], down: [...state.down], bases: bases(),
     method, params: currentParams(method), case_id: state.caseId,
-    end_mode: endMode(), ...fleetValues(),
+    end_mode: endMode(), ...fleetValues(), territory: territoryOn(),
   };
+}
+function territoryOn() { return $('p2-territory').checked; }
+function renderTerritoryInfo() {
+  const t = state.territory;
+  if (!t) { $('territory-info').textContent = '担当範囲の定義を読み込めませんでした'; return; }
+  const bases = Object.entries(t.bases).map(([id, b]) => `${b.name}（${id}）: ${b.municipalities.join('・')}`).join(' ／ ');
+  $('territory-info').textContent = territoryOn()
+    ? `${t.id}（${t.version}）… ${bases}。所属市町村で回復対象を限定し、道路は限定しません。重複する市町村は複数拠点が担当できます。`
+    : '限定なし（従来どおり、どの拠点の車両もすべてのセンサーを回復できる）';
 }
 
 // 二段階目を解く: 受付番号をもらい、1 秒ごとに進み具合を問い合わせる（中断もできる）
@@ -956,6 +972,8 @@ function basicResultHtml(rec) {
   return rowsHtml([
     ['使用した解法', `${escapeHtml(rec.method_label)}`, escapeHtml(rec.method_version)],
     ['評価ケース', escapeHtml(caseText)],
+    ['担当範囲', rec.conditions?.territory
+      ? `あり（${escapeHtml(rec.conditions.territory.id)}・${escapeHtml(rec.conditions.territory.version)}）` : 'なし（どの拠点も全センサーを回復できる）'],
     ['通信断センサー数', `${s.comm_down} 基${s.unreachable ? `（うちドローンで届かない ${s.unreachable} 基）` : ''}`],
     ['最大回復可能数', maxRec, s.max_recoverable_note ? escapeHtml(s.max_recoverable_note) : ''],
     ['実際の回復数', s.recovered === null ? '<span class="na">計画なし</span>' : `${s.recovered} 基`],
@@ -1062,11 +1080,20 @@ function renderPhase3() {
   renderStaleNote();
 }
 
-// 結果を出したあとに被害を変えたら、結果が古いことを知らせる
+// 結果を出したあとに被害・台数・担当範囲などの条件を変えたら、表示中の結果が前の条件のものだと知らせる
 function renderStaleNote() {
   const note = $('stale-note');
-  if (note) note.textContent = state.result && damageKey() !== state.resultKey
-    ? '※ 結果を出したあとに被害か車の台数が変わりました。② でもう一度計算してください。' : '';
+  if (!note) return;
+  if (!state.result || damageKey() === state.resultKey) { note.textContent = ''; return; }
+  let before = null;
+  try { before = JSON.parse(state.resultKey); } catch (error) { before = null; }
+  const now = conditionParts();
+  const changed = before && typeof before === 'object' && !Array.isArray(before)
+    ? Object.keys(CONDITION_LABELS).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(now[k])) : [];
+  const what = changed.length ? changed.map((k) => CONDITION_LABELS[k]).join('・') : '条件';
+  const territoryNote = changed.includes('territory')
+    ? `（表示中の結果は担当範囲${before.territory ? 'あり' : 'なし'}で計算したもの）` : '';
+  note.textContent = `※ 結果を出したあとに${what}が変わりました${territoryNote}。表示中の結果は前の条件のものです。② でもう一度計算してください。`;
 }
 $('btn-back-p2').onclick = () => setView('p2');
 
@@ -1137,6 +1164,7 @@ function updateMethodWarning() {
   if (!method.supports.end_mode_return && endMode() === 'return') messages.push('この方式は「最後の回復時刻」だけを目的にできます（詳しい設定の「終了時刻の定義」を戻してください）');
   if (method.supports.max_down && state.down.size > method.supports.max_down) messages.push(`この方式は通信断 ${method.supports.max_down} 基まで（今は ${state.down.size} 基）`);
   if (!method.supports.spare_battery) messages.push('この方式は予備バッテリーを扱いません（評価仕様の「予備 1 個」とは条件が異なります）');
+  if (territoryOn() && !method.supports.territory) messages.push('この方式は担当範囲の限定に対応していません（限定なしで実行するか、総数え上げ型・CVRP 型を選んでください）');
   $('method-warning').hidden = !messages.length;
   $('method-warning').innerHTML = messages.map(escapeHtml).join('<br>');
 }
@@ -1223,6 +1251,7 @@ function sameConditions(c) {
   const same = (a, b) => a.size === b.length && b.every((x) => a.has(x));
   const fleet = fleetValues();
   return same(state.down, c.down) && same(state.closed, c.closed) && c.end_mode === endMode()
+    && Boolean(c.territory) === territoryOn()
     && c.fleet.charge_min === fleet.charge_min && c.fleet.flights_builtin === fleet.flights_builtin
     && c.bases.every((b) => +($(`base-${b.base_id}`)?.value ?? -1) === b.vehicles);
 }
@@ -1255,7 +1284,7 @@ function renderRuns() {
     ${runs.map((r) => {
       const s = r.summary, p = r.perf || {};
       const star = bestOf[r.condition_key]?.id === r.run_id ? '★ ' : '';
-      const cond = r.case ? `評価:${r.case.id}` : `任意 ${r.condition_key.slice(0, 6)}`;
+      const cond = (r.case ? `評価:${r.case.id}` : `任意 ${r.condition_key.slice(0, 6)}`) + (r.conditions.territory ? '・担当範囲あり' : '');
       return `<tr data-run="${r.run_id}"><td><input type="checkbox" class="run-check" value="${r.run_id}"></td>
         <td class="left" title="${escapeHtml(r.run_id)}">${escapeHtml(cond)}</td>
         <td class="left" title="${escapeHtml(JSON.stringify(r.params))}">${escapeHtml(r.method_label)}${s.source && r.uses_ae && s.source.annealing === false ? ' <span class="na">(古典解)</span>' : ''}</td>
@@ -1284,6 +1313,8 @@ async function showRun(runId) {
   $('f-charge').value = rec.conditions.fleet.charge_min;
   $('f-builtin').value = rec.conditions.fleet.flights_builtin;
   document.querySelector(`input[name=end-mode][value=${rec.conditions.end_mode}]`).checked = true;
+  $('p2-territory').checked = Boolean(rec.conditions.territory);
+  renderTerritoryInfo();
   if (rec.case && state.cases[rec.case.id]) {
     if (!isExactPlacement()) await loadExact();
     state.caseId = rec.case.id; $('eval-case').value = rec.case.id;
@@ -1324,6 +1355,9 @@ async function start() {
   const [methods, cases] = await Promise.all([api('/api/phase2/methods'), api('/api/eval/cases')]);
   state.methods = methods;
   state.cases = Object.fromEntries(cases.cases.map((c) => [c.id, c]));
+  try { state.territory = await api('/api/phase2/territory'); } catch (error) { state.territory = null; }
+  $('p2-territory').onchange = () => { renderTerritoryInfo(); updateMethodWarning(); renderRuns(); renderStaleNote(); };
+  renderTerritoryInfo();
   renderMethodOptions();
   renderCaseOptions();
   loadRuns();

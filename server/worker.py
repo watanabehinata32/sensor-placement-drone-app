@@ -633,7 +633,8 @@ def run_enumeration(job, mon):
     mon.patch(enumeration, 'solve_one_deadline', deadline_wrapper)
 
     out = enumeration.solve_phase2(pre, cfg, make_amplify_client(token, p['solver_ms']), end_mode=cond['end_mode'],
-                                   penalty=p['penalty'], progress=mon.stage)
+                                   penalty=p['penalty'], progress=mon.stage,
+                                   allowed_bases=data.territory_allowed(cond))
     solve_wall = perf_counter() - t0
     inst = out['inst']
     ev = out['eval']

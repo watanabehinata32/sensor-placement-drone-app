@@ -116,6 +116,9 @@ def verify_plan(inst, routes, spares=frozenset(), *, deadlines=None, return_dead
                 violations.append(f'{sensor}: 2 回以上回復している')
             if (sensor, vehicle) in forbidden_assignments:
                 violations.append(f'{sensor}: 担当禁止の車 {name} が回復している')
+            allowed = inst.allowed_bases
+            if allowed is not None and inst.vehicles[vehicle].base_id not in allowed.get(sensor, ()):
+                violations.append(f'{sensor}: 担当範囲外の拠点の車 {name} が回復している')
             if min(times) > deadlines.get(sensor, math.inf) + TOLERANCE:
                 violations.append(f'{sensor}: 回復 {min(times):.3f} 分が締切を過ぎる')
             recovered.setdefault(sensor, min(times))

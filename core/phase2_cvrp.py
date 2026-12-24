@@ -15,6 +15,7 @@ from scipy.sparse.csgraph import dijkstra
 from .config import Config
 from .preprocess import EPS, RoadNetwork
 from .routing import Flight, Instance, Vehicle
+from .territory import base_allowed
 
 
 class CvrpRoadNetwork(RoadNetwork):
@@ -91,6 +92,9 @@ class CvrpProblem:
     to_base_min: np.ndarray          # [拠点, 道路網の頂点]
     sensor_xy: dict[str, tuple[float, float]] = field(default_factory=dict)
     max_round_trip_m: float = 20_000.0
+    # 拠点ごとの担当範囲: センサー → 担当できる拠点の集合（core.territory）。None は限定なし（従来どおり）。
+    # 道路の通行は限定しないので、候補・走行時間・代表行列は限定なしと同じで、拠点別の候補だけを絞る。
+    allowed_bases: Mapping[str, frozenset[str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -154,8 +158,12 @@ def _representative_times(representatives, base_ids, graph, from_base, to_base, 
                                transition, flight, recovery, drive_to, flight[:, None] + drive_to)
 
 
-def build_cvrp_problem(network: CvrpRoadNetwork, closed_segments, comm_down, bases) -> CvrpProblem:
-    """道路網、閉鎖区間ID、通信断ID、既存形式の拠点情報から全候補と代表行列を作る。"""
+def build_cvrp_problem(network: CvrpRoadNetwork, closed_segments, comm_down, bases, *,
+                       allowed_bases: Mapping[str, Iterable[str]] | None = None) -> CvrpProblem:
+    """道路網、閉鎖区間ID、通信断ID、既存形式の拠点情報から全候補と代表行列を作る。
+
+    allowed_bases: 担当範囲（センサー → 担当できる拠点）。None なら限定なし。
+    """
     closed = set(closed_segments)
     sensor_ids = tuple(comm_down)
     bases = tuple(bases)
@@ -167,6 +175,10 @@ def build_cvrp_problem(network: CvrpRoadNetwork, closed_segments, comm_down, bas
         raise ValueError("通信断センサーIDが重複しています")
     if len({b["base_id"] for b in bases}) != len(bases):
         raise ValueError("拠点IDが重複しています")
+    if allowed_bases is not None:
+        if missing := [s for s in sensor_ids if s not in allowed_bases]:
+            raise ValueError(f"担当範囲が指定されていない通信断センサーがあります: {missing}")
+        allowed_bases = {s: frozenset(allowed_bases[s]) for s in sensor_ids}
 
     active_bases = [(b, int(b.get("vehicles", 1))) for b in bases]
     active_bases = [(b, count) for b, count in active_bases if count > 0]
@@ -220,14 +232,21 @@ def build_cvrp_problem(network: CvrpRoadNetwork, closed_segments, comm_down, bas
     unreachable = tuple(sensor_id for sensor_id in sensor_ids if not candidates[sensor_id])
     return CvrpProblem(cfg, tuple(vehicles), candidates, representatives, unreachable, times,
                        graph, base_vertices, from_base, to_base,
-                       {s: tuple(network.sensors[s][:2]) for s in sensor_ids}, network.max_round_trip_m)
+                       {s: tuple(network.sensors[s][:2]) for s in sensor_ids}, network.max_round_trip_m,
+                       allowed_bases)
 
 
 def base_representative_data(problem: CvrpProblem, base_id: str):
-    """拠点へ往復できる候補から、1基ずつ最寄り点を選ぶ。行列のセンサー軸は選択順。"""
+    """拠点へ往復できる候補から、1基ずつ最寄り点を選ぶ。行列のセンサー軸は選択順。
+
+    担当範囲があれば、その拠点の担当外のセンサーはここで除く（訪問枠変数・最大フロー・初期解・局所探索・
+    部分問題はすべてこの拠点別の候補から作るので、担当外の組は生成段階で現れない）。
+    """
     base_index = problem.representative_times.base_ids.index(base_id)
     representatives = {}
     for sensor, candidates in problem.candidates.items():
+        if not base_allowed(problem.allowed_bases, sensor, base_id):
+            continue
         feasible = (p for p in candidates if base_id in p.reachable_from_bases and base_id in p.returnable_to_bases)
         candidate = min(feasible, key=lambda p: (p.flight_distance_m, p.launch_id), default=None)
         if candidate is not None:
@@ -372,5 +391,6 @@ def verification_instance(problem: CvrpProblem, routes: Mapping[str, FixedOrderR
         point_of_base=point_of_base, point_of_flight=point_of_flight, cfg=problem.cfg,
         sensor_xy=problem.sensor_xy,
         n_flights_all=sum(map(len, problem.candidates.values())),
+        allowed_bases=problem.allowed_bases,
     )
     return instance, flight_routes

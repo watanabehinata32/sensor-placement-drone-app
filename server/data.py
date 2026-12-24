@@ -23,6 +23,7 @@ PATHS = dict(
     scenario=os.path.join(ROADS_DIR, 'scenario.json'),
     loader_config=os.path.join(ROADS_DIR, 'loader_config.json'),
     style=os.path.join(ROADS_DIR, 'style.json'),
+    territory=os.path.join(DATA_DIR, 'territories.json'),
 )
 
 
@@ -85,10 +86,41 @@ def cvrp_network(fleet):
                          int(fleet['flights_per_spare']))
 
 
+@lru_cache(maxsize=1)
+def _territory_definition():
+    from core.territory import load_territory_file
+    territory = load_territory_file(PATHS['territory'])
+    known = {m for _, _, m in sensors().values()}
+    if unknown := sorted({m for spec in territory['bases'].values() for m in spec['municipalities']} - known):
+        raise ValueError(f'担当範囲の定義に不明な市町村IDがあります: {unknown}')
+    return territory
+
+
+def territory_definition():
+    """data/territories.json の担当範囲（実験記録にそのまま残す形。コピーを返す）."""
+    return deepcopy(_territory_definition())
+
+
+def territory_allowed(conditions, sensor_ids=None):
+    """条件に担当範囲があれば、センサー → 担当できる拠点の集合。なければ None（限定なし）.
+
+    条件に記録した定義（conditions['territory']）を使う。保存済みの結果を再検証するときに、
+    あとから定義ファイルが変わっても、実行時と同じ担当範囲で確かめられるようにするため。
+    """
+    territory = conditions.get('territory')
+    if not territory:
+        return None
+    from core.territory import allowed_bases, base_municipalities
+    all_sensors = sensors()
+    base_ids = [b['base_id'] for b in conditions['bases'] if int(b.get('vehicles', 1)) > 0]
+    ids = conditions['down'] if sensor_ids is None else sensor_ids
+    return allowed_bases(base_municipalities(territory), {s: all_sensors[s][2] for s in ids}, ids, base_ids)
+
+
 def cvrp_problem(conditions):
     from core.phase2_cvrp import build_cvrp_problem
     return build_cvrp_problem(cvrp_network(conditions['fleet']), conditions['closed'], conditions['down'],
-                              conditions['bases'])
+                              conditions['bases'], allowed_bases=territory_allowed(conditions))
 
 
 def app_instance(conditions):
@@ -96,7 +128,8 @@ def app_instance(conditions):
     from core.routing import build_instance
     pre = app_network().run(conditions['closed'], conditions['down'], conditions['bases'])
     cfg = app_config(conditions['fleet'])
-    return pre, build_instance(pre, cfg, end_mode=conditions['end_mode'], cand_per_base=None)
+    return pre, build_instance(pre, cfg, end_mode=conditions['end_mode'], cand_per_base=None,
+                               allowed_bases=territory_allowed(conditions))
 
 
 def default_fleet():

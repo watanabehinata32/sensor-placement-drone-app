@@ -69,6 +69,8 @@ class Instance:
     sensor_xy: dict = field(default_factory=dict)
     base_xy: dict = field(default_factory=dict)
     n_flights_all: int = 0   # 絞り込む前の飛行の本数
+    # 拠点ごとの担当範囲: センサー → 担当できる拠点の集合（core.territory）。None は限定なし（従来どおり）
+    allowed_bases: dict | None = None
 
     # ---- よく使う時間 ----
     def drive_from_base(self, v, f):
@@ -104,8 +106,11 @@ class Instance:
         return self.cfg.fleet.flights_builtin + extra
 
 
-def build_instance(res, cfg=None, end_mode="recovery", cand_per_base=1, extra_cand=1):
+def build_instance(res, cfg=None, end_mode="recovery", cand_per_base=1, extra_cand=1, allowed_bases=None):
     """前処理の結果 res から Instance を作る.
+
+    allowed_bases: 担当範囲（センサー → 担当できる拠点）。None なら限定なし。飛行の候補は絞らず（道路は限定しない）、
+                   ルートの数え上げ（phase2.enumerate_routes）と検証（phase2_verify.verify_plan）で使う。
 
     cand_per_base: 同じセンサーの組を回る飛行のうち、各拠点から見て「走行 + 最後の回復まで」が短いものを何本残すか
     extra_cand:    それとは別に、飛行時間（= 次の飛行までの待ちに効く）が短いものを何本残すか
@@ -182,6 +187,7 @@ def build_instance(res, cfg=None, end_mode="recovery", cand_per_base=1, extra_ca
         point_of_base=point_of_base, point_of_flight=point_of_flight, cfg=cfg, end_mode=end_mode,
         sensor_xy={s: (v["x"], v["y"]) for s, v in sensors.items()},
         n_flights_all=len(all_flights),
+        allowed_bases=None if allowed_bases is None else {s: frozenset(b) for s, b in allowed_bases.items()},
     )
 
 

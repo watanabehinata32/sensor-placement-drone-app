@@ -1,0 +1,12 @@
+{
+  "territory_id": "base_territory_v1",
+  "version": "2026-12-23",
+  "label": "拠点ごとの担当範囲（2026年12月の協議による）",
+  "description": "各拠点の車両が回復を担当できるセンサーを、センサーの所属市町村で限定する。車両が通行できる道路は限定しない。複数の拠点が同じ市町村を担当してよい（重複可）。",
+  "unit": "municipality",
+  "bases": {
+    "B1": {"name": "県庁", "municipalities": ["M01", "M02", "M04", "M05", "M06", "M07"]},
+    "B2": {"name": "西南市役所", "municipalities": ["M01", "M02", "M03"]},
+    "B3": {"name": "北東町役場", "municipalities": ["M05", "M07", "M08"]}
+  }
+}

@@ -1,0 +1,1 @@
+[{"case": "24", "territory": false, "routes": 38850, "variables": 38874, "by_base": {"B1": 12950, "B2": 12950, "B3": 12950}, "seconds": 263.2919610409881}, {"case": "32", "territory": true, "routes": 58624, "variables": 58656, "by_base": {"B1": 55454, "B2": 1585, "B3": 1585}, "seconds": 784.4444350840058}]

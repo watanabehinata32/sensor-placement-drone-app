@@ -43,6 +43,8 @@ PARAMS = {
                            help='同じ締切 D で「割当 QUBO → 車両別 DP → カット」をくり返す上限'),
 }
 
+# 担当範囲（supports.territory）: 拠点ごとに回復できるセンサーを所属市町村で限定する（data/territories.json）。
+# 主力の総数え上げ型・CVRP 型だけが対応する。担当割当型は比較・検証用として限定なしのまま保持する。
 CVRP_PROBLEM_NOTES = [
     '目的は辞書式（① 回復数最大 → ② その回復数のまま最後の回復時刻を最小）。「全車帰着」を目的にはできない',
     '通信断は44基まで（評価仕様 v1.1 の範囲。core/phase2_cvrp_deadline.prepare_cvrp の制限）',
@@ -65,7 +67,7 @@ METHODS = [
         uses_ae=True, params=['solver_ms', 'penalty'],
         defaults=dict(solver_ms=3000, penalty=1.0),
         default_source='README・main の既定（Amplify 3000 ms・罰則 1 倍）',
-        supports=dict(end_mode_return=True, spare_battery=False, max_down=None, seed=False, time_budget=False),
+        supports=dict(territory=True, end_mode_return=True, spare_battery=False, max_down=None, seed=False, time_budget=False),
         problem_notes=APP_NETWORK_NOTES + [
             '予備バッテリーは扱わない（1 台 5 飛行まで）。評価仕様の「予備 1 個」とは条件が異なる',
             '1 台の最大飛行回数を ceil(回れる数 ÷ 台数)+1（上限 5）で打ち切る近似。厳密解ではない',
@@ -83,7 +85,7 @@ METHODS = [
         uses_ae=True, params=['search_seconds', 'solver_ms', 'resolution_min', 'max_iterations'],
         defaults=dict(search_seconds=60, solver_ms=3000, resolution_min=1.0, max_iterations=12),
         default_source='solve_hybrid の既定（60 秒・刻み 1 分・反復 12 回）とアプリの Amplify 3000 ms',
-        supports=dict(end_mode_return=True, spare_battery=True, max_down=None, seed=False, time_budget=True),
+        supports=dict(territory=False, end_mode_return=True, spare_battery=True, max_down=None, seed=False, time_budget=True),
         problem_notes=APP_NETWORK_NOTES + [
             '予備バッテリーを扱う（全体 1 個・1 台 0〜1 個・+4 飛行。scenario.json の値）',
             'API では回復締切・帰着締切・担当禁止も指定できる（画面からは指定しない）',
@@ -101,7 +103,7 @@ METHODS = [
         uses_ae=True, params=['search_seconds', 'solver_ms', 'max_deadlines', 'retries', 'resolution_min'],
         defaults=dict(search_seconds=60, solver_ms=3000, max_deadlines=16, retries=1, resolution_min=1.0),
         default_source='tools/run_cvrp_deadline.py の既定',
-        supports=dict(end_mode_return=False, spare_battery=True, max_down=44, seed=False, time_budget=True),
+        supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=False, time_budget=True),
         problem_notes=CVRP_PROBLEM_NOTES, objective='feasibility',
         sources=['core/phase2_cvrp.py', 'core/phase2_cvrp_deadline.py', 'core/phase2_cvrp_model.py',
                  'core/phase2_cvrp_ae.py', 'core/phase2_cvrp_cache.py'],
@@ -117,7 +119,7 @@ METHODS = [
         defaults=dict(search_seconds=60, solver_ms=3000, max_deadlines=16, retries=1, resolution_min=1.0,
                       time_power=1, square_delta_min=1.0),
         default_source='tools/run_cvrp_deadline.py の既定（--objective sum）。2 乗和は phase2-sqsum で追加（既定は 1 乗和）',
-        supports=dict(end_mode_return=False, spare_battery=True, max_down=44, seed=False, time_budget=True),
+        supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=False, time_budget=True),
         problem_notes=CVRP_PROBLEM_NOTES, objective='sum',
         sources=['core/phase2_cvrp.py', 'core/phase2_cvrp_deadline.py', 'core/phase2_cvrp_model.py',
                  'core/phase2_cvrp_ae.py', 'core/phase2_cvrp_cache.py'],
@@ -131,7 +133,7 @@ METHODS = [
         uses_ae=True, params=['search_seconds', 'solver_ms', 'delta_min'],
         defaults=dict(search_seconds=60, solver_ms=3000, delta_min=1.0),
         default_source='tools/run_cvrp_deadline.py の既定（--objective direct --delta-min 1）',
-        supports=dict(end_mode_return=False, spare_battery=True, max_down=44, seed=False, time_budget=True),
+        supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=False, time_budget=True),
         problem_notes=CVRP_PROBLEM_NOTES,
         sources=['core/phase2_cvrp_direct.py', 'core/phase2_cvrp_deadline.py', 'core/phase2_cvrp_model.py',
                  'core/phase2_cvrp_ae.py'],
@@ -148,7 +150,7 @@ METHODS = [
         defaults=dict(search_seconds=60, solver_ms=3000, group_size=3, warmup_seconds=10, seed=0,
                       time_power=1, square_delta_min=1.0),
         default_source='tools/run_cvrp_subproblem.py / run_cvrp_parallel.py の既定（60 秒・初回 10 秒・3000 ms・3 台・シード 0）',
-        supports=dict(end_mode_return=False, spare_battery=True, max_down=44, seed=True, time_budget=True),
+        supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=True, time_budget=True),
         problem_notes=CVRP_PROBLEM_NOTES + ['予備配分はチェックポイントで最良だった配分に固定して部分問題を解く'],
         sources=['core/phase2_cvrp_hybrid.py', 'core/phase2_cvrp_subproblem.py', 'core/phase2_cvrp_local.py',
                  'core/phase2_cvrp_deadline.py', 'core/phase2_cvrp_model.py', 'core/phase2_cvrp_ae.py'],
@@ -163,7 +165,7 @@ METHODS = [
         uses_ae=True, params=['search_seconds', 'solver_ms', 'warmup_seconds', 'seed', 'time_power', 'square_delta_min'],
         defaults=dict(search_seconds=60, solver_ms=3000, warmup_seconds=10, seed=0, time_power=1, square_delta_min=1.0),
         default_source='tools/run_cvrp_parallel.py の既定（60 秒・初回 10 秒・3000 ms・シード 0。部分問題は 3 台固定）',
-        supports=dict(end_mode_return=False, spare_battery=True, max_down=44, seed=True, time_budget=True,
+        supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=True, time_budget=True,
                       overlap=True),
         problem_notes=CVRP_PROBLEM_NOTES + ['部分問題の車両数は 3 台に固定（core の実装どおり）'],
         sources=['core/phase2_cvrp_parallel.py', 'core/phase2_cvrp_hybrid.py', 'core/phase2_cvrp_subproblem.py',
@@ -179,7 +181,7 @@ METHODS = [
         uses_ae=False, params=['search_seconds', 'warmup_seconds', 'seed'],
         defaults=dict(search_seconds=60, warmup_seconds=10, seed=0),
         default_source='tools/run_cvrp_parallel.py の方式 A（60 秒・初回 10 秒・シード 0）',
-        supports=dict(end_mode_return=False, spare_battery=True, max_down=44, seed=True, time_budget=True),
+        supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=True, time_budget=True),
         problem_notes=CVRP_PROBLEM_NOTES,
         sources=['core/phase2_cvrp_local.py', 'core/phase2_cvrp_hybrid.py', 'core/phase2_cvrp_deadline.py'],
     ),

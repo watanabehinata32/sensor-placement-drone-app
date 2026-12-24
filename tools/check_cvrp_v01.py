@@ -88,6 +88,20 @@ def load_case(case):
     return network, closed, down, scenario["bases"]
 
 
+TERRITORY_FILE = ROOT / "data" / "territories.json"
+
+
+def load_problem(case, territory=None):
+    """load_case の入力から CVRP 問題を作る。territory（load_territory_file の辞書）があれば担当範囲で限定する。"""
+    from core.territory import allowed_bases, base_municipalities
+    network, closed, down, bases = load_case(case)
+    allowed = None
+    if territory is not None:
+        active = [b["base_id"] for b in bases if int(b.get("vehicles", 1)) > 0]
+        allowed = allowed_bases(base_municipalities(territory), {s: network.sensors[s][2] for s in down}, down, active)
+    return build_cvrp_problem(network, closed, down, bases, allowed_bases=allowed)
+
+
 def fixed_orders(problem):
     """通信断順に各車へ1基ずつ渡す検証用の固定計画。上限を超える分は1号車に配る。"""
     fleet = problem.cfg.fleet

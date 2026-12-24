@@ -105,6 +105,9 @@
         <!-- 最適化方式（解法）の選択。一覧・既定値・説明は /api/phase2/methods（server/methods.py）から作る -->
         <div id="method-box">
           <label class="row-select">最適化方式<select id="phase2-method"></select></label>
+          <!-- 拠点ごとの担当範囲（data/territories.json）。回復対象センサーの所属市町村で限定し、道路は限定しない -->
+          <label class="check" id="territory-box"><input type="checkbox" id="p2-territory"> 拠点ごとの担当範囲で限定する</label>
+          <div id="territory-info" class="hint" style="font-size:12px"></div>
           <div id="method-info" class="method-info"></div>
           <details id="method-params-box">
             <summary>詳細パラメータ</summary>

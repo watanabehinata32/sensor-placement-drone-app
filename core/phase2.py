@@ -155,14 +155,18 @@ def enumerate_routes(inst, launch_ids, max_flights_per_route):
     戻り値: [{"base": 拠点の ID, "flights": [飛行の番号...], "sensors": frozenset, "end_min": 分}, ...]
     """
     allowed = set(launch_ids)
-    pool = [f for f, flight in enumerate(inst.flights) if flight.launch_id in allowed]
+    all_pool = [f for f, flight in enumerate(inst.flights) if flight.launch_id in allowed]
     longest = min(max_flights_per_route, inst.max_flights())
+    territory = getattr(inst, 'allowed_bases', None)
 
     routes = []
     first_vehicle_of_base = {}
     for v, veh in enumerate(inst.vehicles):
         first_vehicle_of_base.setdefault(veh.base_id, v)
     for base_id, v0 in first_vehicle_of_base.items():
+        # 担当範囲があれば、この拠点の担当外のセンサーを回る飛行を数え上げの前に外す（道路・離陸地点は限定しない）
+        pool = all_pool if territory is None else [
+            f for f in all_pool if all(base_id in territory.get(s, ()) for s in inst.flights[f].sensors)]
         # 途中までの並び: (センサーの組, 最後の飛行) → (最後の飛行の離陸時刻, 飛行の並び)
         partial = {}
         for f in pool:
@@ -391,7 +395,7 @@ def decode_route_selection(inst, r, u, all_routes, values):
 # ①〜⑤ を通して解く
 # ============================================================
 def solve_phase2(pre, cfg, client, end_mode='recovery', penalty=1.0, max_flights_per_route=None, progress=None,
-                 use_flight_selection=False):
+                 use_flight_selection=False, allowed_bases=None):
     """① の前処理の結果 pre から、②〜⑤ を順に行う.
 
     use_flight_selection: True なら ② 飛行の選択（集合被覆の QUBO）で離陸地点を絞ってから ③ に進む。
@@ -401,13 +405,15 @@ def solve_phase2(pre, cfg, client, end_mode='recovery', penalty=1.0, max_flights
 
     client: Amplify AE のクライアント（solvers.make_amplify_client で作る）
     progress: 進み具合を画面に伝えるための関数（文字列を受け取る）
+    allowed_bases: 拠点ごとの担当範囲（センサー → 担当できる拠点。core.territory）。None なら限定なし
     """
     def say(text):
         if progress:
             progress(text)
 
     t_start = time.time()
-    inst = build_instance(pre, cfg, end_mode=end_mode, cand_per_base=None)   # ①の飛行を全部そのまま使う
+    inst = build_instance(pre, cfg, end_mode=end_mode, cand_per_base=None,   # ①の飛行を全部そのまま使う
+                          allowed_bases=allowed_bases)
     if not inst.targets:
         raise ValueError('ドローンで回復できる通信断センサーがありません（被害を設定してください）')
     if not inst.vehicles:

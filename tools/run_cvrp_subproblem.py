@@ -13,18 +13,21 @@ from time import perf_counter
 
 import amplify
 
-from check_cvrp_v01 import INPUTS, ROOT, SAMPLE_UNREACHABLE, load_case
-from core.phase2_cvrp import build_cvrp_problem
+from check_cvrp_v01 import INPUTS, ROOT, SAMPLE_UNREACHABLE, TERRITORY_FILE, load_problem
 from core.phase2_cvrp_ae import AmplifyDeadlineSolver, check_constraint_account
 from core.phase2_cvrp_deadline import SearchSettings, _bounded_call, verify_cvrp_routes
 from core.phase2_cvrp_hybrid import HybridSettings, continue_hybrid_cvrp, prepare_hybrid_checkpoint
 from core.phase2_cvrp_model import TIME_TOLERANCE
 from run_cvrp_deadline import CASES, _plan_summary
+from core.territory import load_territory_file
 from server.settings import amplify_token
 
 MODES = {"A": (None, False), "B": (2, True), "C": (3, True), "D2": (2, False), "D3": (3, False)}
 CHECKPOINT_SECONDS = (5, 10, 20, 30, 60)
 
+
+
+TERRITORY = None  # --territory のとき担当範囲の定義（core.territory.load_territory_file の辞書）
 
 def _write_json(path, value):
     temp = path.with_suffix(".partial")
@@ -210,8 +213,11 @@ def main():
     parser.add_argument("--include-unserved", action="store_true")
     parser.add_argument("--no-auto-10s", action="store_true")
     parser.add_argument("--objective", choices=("sum", "sqsum"), default="sum", help="部分問題 AE の目的（既定は従来の1乗和）")
+    parser.add_argument("--territory", action="store_true", help="拠点ごとの担当範囲（data/territories.json）で限定する")
     parser.add_argument("--square-delta-min", type=float, default=1.0)
     args = parser.parse_args()
+    global TERRITORY
+    TERRITORY = load_territory_file(TERRITORY_FILE) if args.territory else None
     if args.trials < 1 or len(set(args.methods)) != len(args.methods) or len(set(args.cases)) != len(args.cases):
         parser.error("試行数は正で、方式とケースの指定は重複できません")
     settings = HybridSettings(SearchSettings(objective=args.objective, search_seconds=args.search_seconds,
@@ -237,7 +243,7 @@ def main():
                     dirty=bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()),
                     platform=platform.platform(), python=platform.python_version(), amplify_sdk=amplify.__version__,
                     amplify_account_verified=solver is not None, cases=args.cases, methods=args.methods,
-                    partial_objective=args.objective, deadline_policy="current scoped representative makespan",
+                    partial_objective=args.objective, territory=TERRITORY, deadline_policy="current scoped representative makespan",
                     settings=asdict(settings), trials=args.trials, start_seed=args.start_seed,
                     input_sha256={file: sha256((ROOT / file).read_bytes()).hexdigest() for file in INPUTS})
     _write_json(args.out / "manifest.json", manifest)
@@ -249,7 +255,7 @@ def main():
                                                     for mode, control in (("B", "D2"), ("C", "D3"))))
         for seed in range(args.start_seed, args.start_seed + args.trials):
             started = perf_counter()
-            problem = build_cvrp_problem(*load_case(case))
+            problem = load_problem(case, TERRITORY)
             preprocessing = perf_counter() - started
             unreachable = SAMPLE_UNREACHABLE if case == "sample" else set()
             if set(problem.unreachable_sensor_ids) != unreachable:

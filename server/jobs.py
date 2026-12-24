@@ -43,6 +43,11 @@ def condition_key(conditions):
                      bases=sorted((b['base_id'], b['node_id'], int(b['vehicles'])) for b in conditions['bases']),
                      fleet={k: conditions['fleet'][k] for k in sorted(conditions['fleet'])},
                      end_mode=conditions['end_mode'])
+    territory = conditions.get('territory')
+    if territory:
+        # 担当範囲なしの鍵は従来と同じ（過去の記録と比べられる）。ありのときだけ定義の中身を鍵に含める
+        canonical['territory'] = dict(id=territory['id'], version=territory['version'],
+                                      bases={b: sorted(s['municipalities']) for b, s in territory['bases'].items()})
     return hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -395,6 +400,7 @@ class JobManager:
 CSV_FIELDS = (
     ('run_id', lambda r: r['run_id']), ('status', lambda r: r['status']),
     ('case', lambda r: (r.get('case') or {}).get('id', 'custom')), ('condition_key', lambda r: r['condition_key']),
+    ('territory', lambda r: territory_label(r['conditions'].get('territory'))),
     ('method_id', lambda r: r['method_id']), ('method', lambda r: r['method_label']),
     ('method_version', lambda r: r['method_version']),
     ('commit', lambda r: r['implementation'].get('commit')), ('branch', lambda r: r['implementation'].get('branch')),
@@ -413,6 +419,11 @@ CSV_FIELDS = (
     ('source', lambda r: ((r['summary'].get('source') or {}).get('code'))),
     ('ae_failure', lambda r: r['summary'].get('ae_failure')), ('created_at', lambda r: r['created_at']),
 )
+
+
+def territory_label(territory):
+    """比較表に残す担当範囲の設定（なし／ID@版）."""
+    return f"{territory['id']}@{territory['version']}" if territory else 'none'
 
 
 def export_csv(records):

@@ -21,14 +21,14 @@ for key in THREAD_LIMITS:
 
 import amplify
 
-from check_cvrp_v01 import INPUTS, ROOT, load_case
-from core.phase2_cvrp import build_cvrp_problem
+from check_cvrp_v01 import INPUTS, ROOT, TERRITORY_FILE, load_problem
 from core.phase2_cvrp_ae import AmplifyDeadlineSolver, check_constraint_account
 from core.phase2_cvrp_deadline import SearchSettings, _bounded_call
 from core.phase2_cvrp_hybrid import HybridSettings, continue_hybrid_cvrp, prepare_hybrid_checkpoint
 from core.phase2_cvrp_model import TIME_TOLERANCE
 from core.phase2_cvrp_parallel import continue_parallel_cvrp
 from run_cvrp_subproblem import _distribution, _pack_result, _write_checkpoint, _write_csv, _write_json
+from core.territory import load_territory_file
 from server.settings import amplify_token
 
 METHODS = ("A", "B", "C")
@@ -44,6 +44,9 @@ METRICS = (
     "parent_peak_rss_bytes", "child_peak_rss_bytes", "family_peak_rss_bytes", "peak_over_baseline_bytes",
 )
 
+
+
+TERRITORY = None  # --territory のとき担当範囲の定義（core.territory.load_territory_file の辞書）
 
 def _cpu(who):
     usage = resource.getrusage(who)
@@ -198,7 +201,7 @@ def _aggregate(out, rows, cases):
 
 def _run_seed(out, case, seed, settings, methods, solver, rows, cases):
     start = perf_counter()
-    problem = build_cvrp_problem(*load_case(case))
+    problem = load_problem(case, TERRITORY)
     preprocessing = perf_counter() - start
     if problem.unreachable_sensor_ids:
         raise RuntimeError("共通評価仕様で到達可能なケースを指定してください")
@@ -223,8 +226,11 @@ def main():
     parser.add_argument("--warmup-seconds", type=float, default=10)
     parser.add_argument("--no-auto-repeat", action="store_true")
     parser.add_argument("--objective", choices=("sum", "sqsum"), default="sum", help="部分問題 AE の目的（既定は従来の1乗和）")
+    parser.add_argument("--territory", action="store_true", help="拠点ごとの担当範囲（data/territories.json）で限定する")
     parser.add_argument("--square-delta-min", type=float, default=1.0)
     args = parser.parse_args()
+    global TERRITORY
+    TERRITORY = load_territory_file(TERRITORY_FILE) if args.territory else None
     if args.trials < 1 or len(set(args.cases)) != len(args.cases) or len(set(args.methods)) != len(args.methods):
         parser.error("試行数は正で、ケースと方式の指定は重複できません")
     settings = HybridSettings(SearchSettings(objective=args.objective, search_seconds=args.search_seconds,
@@ -246,7 +252,7 @@ def main():
     if any(args.out.iterdir()):
         parser.error("--out は新しい空のディレクトリを指定してください")
     _write_json(args.out / "manifest.json", dict(
-        version="v0.5", evaluation_version="v1.1", settings=asdict(settings),
+        version="v0.5", evaluation_version="v1.1", settings=asdict(settings), territory=TERRITORY,
         cases=args.cases, methods=args.methods, initial_trials=args.trials, start_seed=args.start_seed,
         amplify_sdk=amplify.__version__, python=platform.python_version(), platform=platform.platform(),
         threads={k: os.environ[k] for k in THREAD_LIMITS}, amplify_account_verified=solver is not None,

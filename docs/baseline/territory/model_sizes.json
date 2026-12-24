@@ -1,0 +1,954 @@
+{
+ "territory": {
+  "id": "base_territory_v1",
+  "version": "2026-12-23",
+  "label": "拠点ごとの担当範囲（2026年12月の協議による）",
+  "unit": "municipality",
+  "bases": {
+   "B1": {
+    "name": "県庁",
+    "municipalities": [
+     "M01",
+     "M02",
+     "M04",
+     "M05",
+     "M06",
+     "M07"
+    ]
+   },
+   "B2": {
+    "name": "西南市役所",
+    "municipalities": [
+     "M01",
+     "M02",
+     "M03"
+    ]
+   },
+   "B3": {
+    "name": "北東町役場",
+    "municipalities": [
+     "M05",
+     "M07",
+     "M08"
+    ]
+   }
+  },
+  "sha256": "cd5fdaca56dc44cb9ff992b6a4d72a059664a804e90a1b5ad99a5b8769b5f3da"
+ },
+ "rows": [
+  {
+   "case": "sample",
+   "territory": "none",
+   "comm_down": 18,
+   "cvrp_prepare_seconds": 0.35253454197663814,
+   "unreachable": 4,
+   "candidates_by_base": {
+    "B1": 14,
+    "B2": 14,
+    "B3": 14
+   },
+   "cvrp_vehicle_sensor_pairs": 112,
+   "no_eligible_base": [],
+   "max_recovery": 14,
+   "lower_bound_min": 110.61424436384384,
+   "initial_recovered": 14,
+   "initial_recovery_min": 162.67371685111576,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 560,
+     "constraints": 95,
+     "quadratic_terms": 12544,
+     "deadline_min": 192.42153670822046
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 616,
+     "constraints": 103,
+     "quadratic_terms": 14112,
+     "deadline_min": 192.42153670822046
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 616,
+     "constraints": 103,
+     "quadratic_terms": 14112,
+     "deadline_min": 192.42153670822046
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 616,
+     "constraints": 103,
+     "quadratic_terms": 14112,
+     "deadline_min": 192.42153670822046
+    }
+   ],
+   "cvrp_variables_min": 560,
+   "cvrp_variables_max": 616,
+   "cvrp_constraints_max": 103,
+   "enum_targets": 14,
+   "enum_max_flights": 3,
+   "enum_flights": 270,
+   "enum_routes": 1407,
+   "enum_routes_by_base": {
+    "B1": 469,
+    "B2": 469,
+    "B3": 469
+   },
+   "enum_variables": 1421,
+   "enum_coverable": 14,
+   "enum_seconds": 2.25771412497852
+  },
+  {
+   "case": "sample",
+   "territory": "territory",
+   "comm_down": 18,
+   "cvrp_prepare_seconds": 0.2917579169734381,
+   "unreachable": 4,
+   "candidates_by_base": {
+    "B1": 14,
+    "B2": 2,
+    "B3": 8
+   },
+   "cvrp_vehicle_sensor_pairs": 76,
+   "no_eligible_base": [],
+   "max_recovery": 14,
+   "lower_bound_min": 110.61424436384384,
+   "initial_recovered": 14,
+   "initial_recovery_min": 162.67371685111576,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 380,
+     "constraints": 95,
+     "quadratic_terms": 7360,
+     "deadline_min": 192.42153670822046
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 436,
+     "constraints": 103,
+     "quadratic_terms": 8928,
+     "deadline_min": 192.42153670822046
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 388,
+     "constraints": 103,
+     "quadratic_terms": 7392,
+     "deadline_min": 192.42153670822046
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 412,
+     "constraints": 103,
+     "quadratic_terms": 7872,
+     "deadline_min": 192.42153670822046
+    }
+   ],
+   "cvrp_variables_min": 380,
+   "cvrp_variables_max": 436,
+   "cvrp_constraints_max": 103,
+   "enum_targets": 14,
+   "enum_max_flights": 3,
+   "enum_flights": 270,
+   "enum_routes": 564,
+   "enum_routes_by_base": {
+    "B1": 469,
+    "B2": 3,
+    "B3": 92
+   },
+   "enum_variables": 578,
+   "enum_coverable": 14,
+   "enum_out_of_territory_routes": 0,
+   "enum_seconds": 0.8414604580029845
+  },
+  {
+   "case": "8",
+   "territory": "none",
+   "comm_down": 8,
+   "cvrp_prepare_seconds": 0.21970062499167398,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 8,
+    "B2": 8,
+    "B3": 8
+   },
+   "cvrp_vehicle_sensor_pairs": 64,
+   "no_eligible_base": [],
+   "max_recovery": 8,
+   "lower_bound_min": 85.00626772094077,
+   "initial_recovered": 8,
+   "initial_recovery_min": 125.36170817191423,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 320,
+     "constraints": 89,
+     "quadratic_terms": 4096,
+     "deadline_min": 129.60384084179088
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 344,
+     "constraints": 95,
+     "quadratic_terms": 4480,
+     "deadline_min": 129.60384084179088
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 344,
+     "constraints": 95,
+     "quadratic_terms": 4480,
+     "deadline_min": 129.60384084179088
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 344,
+     "constraints": 95,
+     "quadratic_terms": 4480,
+     "deadline_min": 129.60384084179088
+    }
+   ],
+   "cvrp_variables_min": 320,
+   "cvrp_variables_max": 344,
+   "cvrp_constraints_max": 95,
+   "enum_targets": 8,
+   "enum_max_flights": 2,
+   "enum_flights": 223,
+   "enum_routes": 108,
+   "enum_routes_by_base": {
+    "B1": 36,
+    "B2": 36,
+    "B3": 36
+   },
+   "enum_variables": 116,
+   "enum_coverable": 8,
+   "enum_seconds": 0.11167549999663606
+  },
+  {
+   "case": "8",
+   "territory": "territory",
+   "comm_down": 8,
+   "cvrp_prepare_seconds": 0.1558659999864176,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 6,
+    "B2": 3,
+    "B3": 3
+   },
+   "cvrp_vehicle_sensor_pairs": 36,
+   "no_eligible_base": [],
+   "max_recovery": 8,
+   "lower_bound_min": 85.00626772094077,
+   "initial_recovered": 8,
+   "initial_recovery_min": 125.36170817191423,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 180,
+     "constraints": 89,
+     "quadratic_terms": 1440,
+     "deadline_min": 129.60384084179088
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 198,
+     "constraints": 95,
+     "quadratic_terms": 1656,
+     "deadline_min": 129.60384084179088
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 189,
+     "constraints": 95,
+     "quadratic_terms": 1494,
+     "deadline_min": 129.60384084179088
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 189,
+     "constraints": 95,
+     "quadratic_terms": 1494,
+     "deadline_min": 129.60384084179088
+    }
+   ],
+   "cvrp_variables_min": 180,
+   "cvrp_variables_max": 198,
+   "cvrp_constraints_max": 95,
+   "enum_targets": 8,
+   "enum_max_flights": 2,
+   "enum_flights": 223,
+   "enum_routes": 33,
+   "enum_routes_by_base": {
+    "B1": 21,
+    "B2": 6,
+    "B3": 6
+   },
+   "enum_variables": 41,
+   "enum_coverable": 8,
+   "enum_out_of_territory_routes": 0,
+   "enum_seconds": 0.023862917034421116
+  },
+  {
+   "case": "16",
+   "territory": "none",
+   "comm_down": 16,
+   "cvrp_prepare_seconds": 0.6240566250053234,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 16,
+    "B2": 16,
+    "B3": 16
+   },
+   "cvrp_vehicle_sensor_pairs": 128,
+   "no_eligible_base": [],
+   "max_recovery": 16,
+   "lower_bound_min": 91.99710760664529,
+   "initial_recovered": 16,
+   "initial_recovery_min": 166.0798533656127,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 640,
+     "constraints": 97,
+     "quadratic_terms": 16384,
+     "deadline_min": 168.32124032972587
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 704,
+     "constraints": 105,
+     "quadratic_terms": 18432,
+     "deadline_min": 168.32124032972587
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 704,
+     "constraints": 105,
+     "quadratic_terms": 18432,
+     "deadline_min": 168.32124032972587
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 704,
+     "constraints": 105,
+     "quadratic_terms": 18432,
+     "deadline_min": 168.32124032972587
+    }
+   ],
+   "cvrp_variables_min": 640,
+   "cvrp_variables_max": 704,
+   "cvrp_constraints_max": 105,
+   "enum_targets": 16,
+   "enum_max_flights": 3,
+   "enum_flights": 439,
+   "enum_routes": 2088,
+   "enum_routes_by_base": {
+    "B1": 696,
+    "B2": 696,
+    "B3": 696
+   },
+   "enum_variables": 2104,
+   "enum_coverable": 16,
+   "enum_seconds": 7.093203750031535
+  },
+  {
+   "case": "16",
+   "territory": "territory",
+   "comm_down": 16,
+   "cvrp_prepare_seconds": 0.5500229999888688,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 12,
+    "B2": 6,
+    "B3": 6
+   },
+   "cvrp_vehicle_sensor_pairs": 72,
+   "no_eligible_base": [],
+   "max_recovery": 16,
+   "lower_bound_min": 91.99710760664529,
+   "initial_recovered": 16,
+   "initial_recovery_min": 166.0798533656127,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 360,
+     "constraints": 97,
+     "quadratic_terms": 5760,
+     "deadline_min": 168.32124032972587
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 408,
+     "constraints": 105,
+     "quadratic_terms": 6912,
+     "deadline_min": 168.32124032972587
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 384,
+     "constraints": 105,
+     "quadratic_terms": 6048,
+     "deadline_min": 168.32124032972587
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 384,
+     "constraints": 105,
+     "quadratic_terms": 6048,
+     "deadline_min": 168.32124032972587
+    }
+   ],
+   "cvrp_variables_min": 360,
+   "cvrp_variables_max": 408,
+   "cvrp_constraints_max": 105,
+   "enum_targets": 16,
+   "enum_max_flights": 3,
+   "enum_flights": 439,
+   "enum_routes": 380,
+   "enum_routes_by_base": {
+    "B1": 298,
+    "B2": 41,
+    "B3": 41
+   },
+   "enum_variables": 396,
+   "enum_coverable": 16,
+   "enum_out_of_territory_routes": 0,
+   "enum_seconds": 1.1601697499863803
+  },
+  {
+   "case": "24",
+   "territory": "none",
+   "comm_down": 24,
+   "cvrp_prepare_seconds": 0.9912908749538474,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 24,
+    "B2": 24,
+    "B3": 24
+   },
+   "cvrp_vehicle_sensor_pairs": 192,
+   "no_eligible_base": [],
+   "max_recovery": 24,
+   "lower_bound_min": 107.7847257219896,
+   "initial_recovered": 24,
+   "initial_recovery_min": 267.9883806383693,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 960,
+     "constraints": 105,
+     "quadratic_terms": 36864,
+     "deadline_min": 316.4776983491825
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 1056,
+     "constraints": 113,
+     "quadratic_terms": 41472,
+     "deadline_min": 316.4776983491825
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 1056,
+     "constraints": 113,
+     "quadratic_terms": 41472,
+     "deadline_min": 316.4776983491825
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 1056,
+     "constraints": 113,
+     "quadratic_terms": 41472,
+     "deadline_min": 316.4776983491825
+    }
+   ],
+   "cvrp_variables_min": 960,
+   "cvrp_variables_max": 1056,
+   "cvrp_constraints_max": 113,
+   "enum_targets": 24,
+   "enum_max_flights": 4,
+   "enum_flights": 637,
+   "enum_routes": null,
+   "enum_timeout_seconds": 180.0,
+   "enum_seconds": 180.02427929197438
+  },
+  {
+   "case": "24",
+   "territory": "territory",
+   "comm_down": 24,
+   "cvrp_prepare_seconds": 0.8777021249989048,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 18,
+    "B2": 9,
+    "B3": 9
+   },
+   "cvrp_vehicle_sensor_pairs": 108,
+   "no_eligible_base": [],
+   "max_recovery": 24,
+   "lower_bound_min": 107.7847257219896,
+   "initial_recovered": 24,
+   "initial_recovery_min": 267.9883806383693,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 540,
+     "constraints": 105,
+     "quadratic_terms": 12960,
+     "deadline_min": 301.77700488177715
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 612,
+     "constraints": 113,
+     "quadratic_terms": 15552,
+     "deadline_min": 301.77700488177715
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 576,
+     "constraints": 113,
+     "quadratic_terms": 13608,
+     "deadline_min": 301.77700488177715
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 576,
+     "constraints": 113,
+     "quadratic_terms": 13608,
+     "deadline_min": 301.77700488177715
+    }
+   ],
+   "cvrp_variables_min": 540,
+   "cvrp_variables_max": 612,
+   "cvrp_constraints_max": 113,
+   "enum_targets": 24,
+   "enum_max_flights": 4,
+   "enum_flights": 637,
+   "enum_routes": 4557,
+   "enum_routes_by_base": {
+    "B1": 4047,
+    "B2": 255,
+    "B3": 255
+   },
+   "enum_variables": 4581,
+   "enum_coverable": 24,
+   "enum_out_of_territory_routes": 0,
+   "enum_seconds": 29.294275209016632
+  },
+  {
+   "case": "32",
+   "territory": "none",
+   "comm_down": 32,
+   "cvrp_prepare_seconds": 1.3445722080068663,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 32,
+    "B2": 32,
+    "B3": 32
+   },
+   "cvrp_vehicle_sensor_pairs": 256,
+   "no_eligible_base": [],
+   "max_recovery": 32,
+   "lower_bound_min": 119.14539037234921,
+   "initial_recovered": 32,
+   "initial_recovery_min": 445.1913453061245,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 1280,
+     "constraints": 113,
+     "quadratic_terms": 65536,
+     "deadline_min": 468.4941483498891
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 1408,
+     "constraints": 121,
+     "quadratic_terms": 73728,
+     "deadline_min": 468.4941483498891
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 1408,
+     "constraints": 121,
+     "quadratic_terms": 73728,
+     "deadline_min": 468.4941483498891
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 1408,
+     "constraints": 121,
+     "quadratic_terms": 73728,
+     "deadline_min": 468.4941483498891
+    }
+   ],
+   "cvrp_variables_min": 1280,
+   "cvrp_variables_max": 1408,
+   "cvrp_constraints_max": 121,
+   "enum_targets": 32,
+   "enum_max_flights": 5,
+   "enum_flights": 915,
+   "enum_routes": null,
+   "enum_timeout_seconds": 180.0,
+   "enum_seconds": 180.17490908299806
+  },
+  {
+   "case": "32",
+   "territory": "territory",
+   "comm_down": 32,
+   "cvrp_prepare_seconds": 1.2612120000412688,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 24,
+    "B2": 12,
+    "B3": 12
+   },
+   "cvrp_vehicle_sensor_pairs": 144,
+   "no_eligible_base": [],
+   "max_recovery": 32,
+   "lower_bound_min": 119.41268766466733,
+   "initial_recovered": 32,
+   "initial_recovery_min": 350.0688979040784,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 720,
+     "constraints": 113,
+     "quadratic_terms": 23040,
+     "deadline_min": 370.7696701885916
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 816,
+     "constraints": 121,
+     "quadratic_terms": 27648,
+     "deadline_min": 370.7696701885916
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 768,
+     "constraints": 121,
+     "quadratic_terms": 24192,
+     "deadline_min": 370.7696701885916
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 768,
+     "constraints": 121,
+     "quadratic_terms": 24192,
+     "deadline_min": 370.7696701885916
+    }
+   ],
+   "cvrp_variables_min": 720,
+   "cvrp_variables_max": 816,
+   "cvrp_constraints_max": 121,
+   "enum_targets": 32,
+   "enum_max_flights": 5,
+   "enum_flights": 915,
+   "enum_routes": null,
+   "enum_timeout_seconds": 180.0,
+   "enum_seconds": 180.15549537498737
+  },
+  {
+   "case": "40",
+   "territory": "none",
+   "comm_down": 40,
+   "cvrp_prepare_seconds": 1.8530417919973843,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 40,
+    "B2": 40,
+    "B3": 40
+   },
+   "cvrp_vehicle_sensor_pairs": 320,
+   "no_eligible_base": [],
+   "max_recovery": 40,
+   "lower_bound_min": 152.44498783931974,
+   "initial_recovered": 40,
+   "initial_recovery_min": 499.4796962370906,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 1600,
+     "constraints": 121,
+     "quadratic_terms": 102400,
+     "deadline_min": 556.6415698360892
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 1760,
+     "constraints": 129,
+     "quadratic_terms": 115200,
+     "deadline_min": 570.4379044704206
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 1760,
+     "constraints": 129,
+     "quadratic_terms": 115200,
+     "deadline_min": 570.4379044704206
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 1760,
+     "constraints": 129,
+     "quadratic_terms": 115200,
+     "deadline_min": 570.4379044704206
+    }
+   ],
+   "cvrp_variables_min": 1600,
+   "cvrp_variables_max": 1760,
+   "cvrp_constraints_max": 129,
+   "enum_targets": 40,
+   "enum_max_flights": 5,
+   "enum_flights": 1133,
+   "enum_routes": null,
+   "enum_timeout_seconds": 180.0,
+   "enum_seconds": 180.2033202080056
+  },
+  {
+   "case": "40",
+   "territory": "territory",
+   "comm_down": 40,
+   "cvrp_prepare_seconds": 1.7772827500011772,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 30,
+    "B2": 15,
+    "B3": 15
+   },
+   "cvrp_vehicle_sensor_pairs": 180,
+   "no_eligible_base": [],
+   "max_recovery": 40,
+   "lower_bound_min": 152.80529713659487,
+   "initial_recovered": 40,
+   "initial_recovery_min": 442.1355474931211,
+   "cvrp_models": [
+    {
+     "spares": [],
+     "variables": 900,
+     "constraints": 121,
+     "quadratic_terms": 36000,
+     "deadline_min": 489.4940583828439
+    },
+    {
+     "spares": [
+      0
+     ],
+     "variables": 1020,
+     "constraints": 129,
+     "quadratic_terms": 43200,
+     "deadline_min": 500.02388399718166
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 960,
+     "constraints": 129,
+     "quadratic_terms": 37800,
+     "deadline_min": 500.02388399718166
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 960,
+     "constraints": 129,
+     "quadratic_terms": 37800,
+     "deadline_min": 500.02388399718166
+    }
+   ],
+   "cvrp_variables_min": 900,
+   "cvrp_variables_max": 1020,
+   "cvrp_constraints_max": 129,
+   "enum_targets": 40,
+   "enum_max_flights": 5,
+   "enum_flights": 1133,
+   "enum_routes": null,
+   "enum_timeout_seconds": 180.0,
+   "enum_seconds": 180.15866070898483
+  },
+  {
+   "case": "44",
+   "territory": "none",
+   "comm_down": 44,
+   "cvrp_prepare_seconds": 2.5960477920016274,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 44,
+    "B2": 44,
+    "B3": 44
+   },
+   "cvrp_vehicle_sensor_pairs": 352,
+   "no_eligible_base": [],
+   "max_recovery": 44,
+   "lower_bound_min": 277.0,
+   "initial_recovered": 44,
+   "initial_recovery_min": 612.4460447749614,
+   "cvrp_models": [
+    {
+     "spares": [
+      0
+     ],
+     "variables": 1936,
+     "constraints": 133,
+     "quadratic_terms": 139392,
+     "deadline_min": 745.2514660440796
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 1936,
+     "constraints": 133,
+     "quadratic_terms": 139392,
+     "deadline_min": 718.9494066361259
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 1936,
+     "constraints": 133,
+     "quadratic_terms": 139392,
+     "deadline_min": 642.0598603524795
+    }
+   ],
+   "cvrp_variables_min": 1936,
+   "cvrp_variables_max": 1936,
+   "cvrp_constraints_max": 133,
+   "enum_targets": 44,
+   "enum_max_flights": 5,
+   "enum_flights": 1229,
+   "enum_routes": null,
+   "enum_timeout_seconds": 180.0,
+   "enum_seconds": 180.20579841604922
+  },
+  {
+   "case": "44",
+   "territory": "territory",
+   "comm_down": 44,
+   "cvrp_prepare_seconds": 2.5173642500303686,
+   "unreachable": 0,
+   "candidates_by_base": {
+    "B1": 33,
+    "B2": 18,
+    "B3": 15
+   },
+   "cvrp_vehicle_sensor_pairs": 198,
+   "no_eligible_base": [],
+   "max_recovery": 44,
+   "lower_bound_min": 277.0,
+   "initial_recovered": 44,
+   "initial_recovery_min": 436.9222184716974,
+   "cvrp_models": [
+    {
+     "spares": [
+      0
+     ],
+     "variables": 1122,
+     "constraints": 133,
+     "quadratic_terms": 52344,
+     "deadline_min": 483.8631196843568
+    },
+    {
+     "spares": [
+      4
+     ],
+     "variables": 1062,
+     "constraints": 133,
+     "quadratic_terms": 46224,
+     "deadline_min": 491.18252443398495
+    },
+    {
+     "spares": [
+      6
+     ],
+     "variables": 1050,
+     "constraints": 133,
+     "quadratic_terms": 45432,
+     "deadline_min": 497.7645190542803
+    }
+   ],
+   "cvrp_variables_min": 1050,
+   "cvrp_variables_max": 1122,
+   "cvrp_constraints_max": 133,
+   "enum_targets": 44,
+   "enum_max_flights": 5,
+   "enum_flights": 1229,
+   "enum_routes": null,
+   "enum_timeout_seconds": 180.0,
+   "enum_seconds": 180.19549620797625
+  }
+ ]
+}

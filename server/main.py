@@ -246,6 +246,7 @@ class Phase2Request(Conditions):
     method: str = 'enumeration'         # server/methods.py の id（従来の 'enumeration'・'hybrid' もそのまま）
     params: dict | None = None          # 方式ごとの詳細パラメータ（None なら既定値。従来の項目は下の penalty・time_limit_ms）
     case_id: str | None = None          # 共通評価仕様 v1.1 の評価ケース（None なら画面の任意の条件）
+    territory: bool = False             # 拠点ごとの担当範囲（data/territories.json）で回復対象を限定するか
     # 従来の項目（params を送らない古い画面・スクリプト用）
     penalty: float = 1.0
     time_limit_ms: int = 3000
@@ -276,7 +277,7 @@ def _phase2_conditions(req):
                           fleet={k: case['fleet'][k] for k in ('charge_min', 'flights_builtin', 'spare_total',
                                                                'flights_per_spare')},
                           end_mode='recovery')
-        return conditions, case
+        return _with_territory(conditions, req), case
     unknown = set(req.down) - set(ALL_SENSORS)
     if unknown:
         raise ValueError(f'不明なセンサーIDがあります: {sorted(unknown)}')
@@ -284,7 +285,16 @@ def _phase2_conditions(req):
                  spare_total=fleet_default['spare_total'], flights_per_spare=fleet_default['flights_per_spare'])
     bases = [dict(base_id=b['base_id'], node_id=b['node_id'], name=b.get('name') or b['base_id'],
                   vehicles=int(b.get('vehicles', 0))) for b in req.bases]
-    return dict(closed=list(req.closed), down=list(req.down), bases=bases, fleet=fleet, end_mode=req.end_mode), None
+    conditions = dict(closed=list(req.closed), down=list(req.down), bases=bases, fleet=fleet, end_mode=req.end_mode)
+    return _with_territory(conditions, req), None
+
+
+def _with_territory(conditions, req):
+    """担当範囲ありなら、定義（ID・版・SHA-256・拠点ごとの市町村）を条件に記録する。なしなら条件は従来のまま."""
+    if req.territory:
+        conditions['territory'] = shared_data.territory_definition()
+        shared_data.territory_allowed(conditions)   # 車両のいる拠点が定義にない等は、ここで 400 にする
+    return conditions
 
 
 def _phase2_method(req, conditions):
@@ -304,6 +314,9 @@ def _phase2_method(req, conditions):
                          f'今は {len(conditions["down"])} 基）')
     if not conditions['down']:
         raise ValueError('通信断のセンサーがありません（被害を設定してください）')
+    if conditions.get('territory') and not supports.get('territory'):
+        raise ValueError(f'{method["label"]} は担当範囲の限定に対応していません（限定なしで実行するか、'
+                         '総数え上げ型・CVRP 型を選んでください）')
     if sum(int(b['vehicles']) for b in conditions['bases']) == 0:
         raise ValueError('車が 0 台です（詳しい設定で台数を決めてください）')
     if method['uses_ae'] and not amplify_token():
@@ -324,6 +337,12 @@ def phase2_methods():
     """解法の一覧（プルダウン・詳細パラメータ・説明・対応する制約）."""
     return dict(method_registry.catalog(), ae_available=bool(amplify_token()), evaluation_version=EVALUATION_VERSION,
                 implementation=GIT_VERSION)
+
+
+@app.get('/api/phase2/territory')
+def phase2_territory():
+    """拠点ごとの担当範囲の定義（data/territories.json）."""
+    return shared_data.territory_definition()
 
 
 @app.get('/api/eval/cases')

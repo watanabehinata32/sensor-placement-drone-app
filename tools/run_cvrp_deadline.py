@@ -12,13 +12,13 @@ from time import perf_counter
 
 import amplify
 
-from check_cvrp_v01 import INPUTS, ROOT, SAMPLE_UNREACHABLE, load_case
-from core.phase2_cvrp import build_cvrp_problem
+from check_cvrp_v01 import INPUTS, ROOT, SAMPLE_UNREACHABLE, TERRITORY_FILE, load_problem
 from core.phase2_cvrp_ae import AmplifyDeadlineSolver, check_constraint_account, check_constraint_sdk
 from core.phase2_cvrp_deadline import SearchSettings, _bounded_call, solve_deadline_cvrp
 from core.phase2_cvrp_direct import solve_direct_cvrp
 from core.phase2_cvrp_local import solve_local_cvrp
 from core.phase2_cvrp_model import build_base_representatives, build_deadline_model, build_direct_model
+from core.territory import load_territory_file
 from server.settings import amplify_token
 
 CASES = ("sample", "8", "16", "24", "32", "40", "44")
@@ -54,9 +54,9 @@ def _available_total(calls, key):
     return sum(values) if values else None
 
 
-def _trial(case, trial, settings, solver, *, direct_delta=None, local_seed=None):
+def _trial(case, trial, settings, solver, *, direct_delta=None, local_seed=None, territory=None):
     started = perf_counter()
-    problem = build_cvrp_problem(*load_case(case))
+    problem = load_problem(case, territory)
     pre_seconds = perf_counter() - started
     expected_unreachable = SAMPLE_UNREACHABLE if case == "sample" else set()
     if set(problem.unreachable_sensor_ids) != expected_unreachable:
@@ -145,6 +145,7 @@ def main():
     parser.add_argument("--case", choices=("all", *CASES), default="all")
     parser.add_argument("--backend", choices=("classical", "local", "amplify"), default="classical")
     parser.add_argument("--objective", choices=("feasibility", "sum", "sqsum", "direct"), default="feasibility")
+    parser.add_argument("--territory", action="store_true", help="拠点ごとの担当範囲（data/territories.json）で限定する")
     parser.add_argument("--square-delta-min", type=float, default=1.0, help="sqsum の τ[v] の量子化幅（分）")
     parser.add_argument("--delta-min", type=float, default=1.0)
     parser.add_argument("--trials", type=int)
@@ -157,6 +158,7 @@ def main():
     parser.add_argument("--out")
     args = parser.parse_args()
     direct_delta = args.delta_min if args.objective == "direct" else None
+    territory = load_territory_file(TERRITORY_FILE) if args.territory else None
     deadline_objective = "feasibility" if direct_delta is not None else args.objective
     settings = SearchSettings(deadline_objective, args.max_deadlines, args.retries, args.search_seconds,
                               args.solver_ms, args.resolution_min, square_delta_min=args.square_delta_min)
@@ -191,7 +193,8 @@ def main():
         seed=args.seed if args.backend == "local" else None,
         settings={**asdict(settings), "objective": args.objective, "delta_min": direct_delta}, input_sha256={name: sha256((ROOT / name).read_bytes()).hexdigest()
                                               for name in INPUTS},
-        trials=[_trial(case, trial + 1, settings, solver, direct_delta=direct_delta,
+        territory=territory,
+        trials=[_trial(case, trial + 1, settings, solver, direct_delta=direct_delta, territory=territory,
                        local_seed=args.seed + trial if args.backend == "local" else None)
                 for case in cases for trial in range(trials if effective_backend != "classical" else 1)],
     )
