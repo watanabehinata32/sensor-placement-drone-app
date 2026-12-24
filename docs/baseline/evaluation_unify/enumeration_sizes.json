@@ -1,0 +1,443 @@
+[
+ {
+  "case": "sample",
+  "territory": false,
+  "targets": 14,
+  "max_recoverable": 14,
+  "lower_bound_min": 110.61424436384384,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 3,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 3 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.0846722919959575,
+  "bounds_seconds": 0.02818229200784117,
+  "candidates": {
+   "sensor_launch_pairs": 619,
+   "flights_before_pruning": 619,
+   "flights_after_pruning": 270,
+   "launch_points_used": 262,
+   "legacy_flights": 270,
+   "legacy_launch_points": 262
+  },
+  "routes": 1407,
+  "spare_routes": 0,
+  "variables": 1421,
+  "over_variable_limit": false,
+  "coverable": 14,
+  "enumeration_seconds": 2.271505582961254
+ },
+ {
+  "case": "sample",
+  "territory": true,
+  "targets": 14,
+  "max_recoverable": 14,
+  "lower_bound_min": 110.61424436384384,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 3,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 3 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.0860522500006482,
+  "bounds_seconds": 0.032926874991972,
+  "candidates": {
+   "sensor_launch_pairs": 619,
+   "flights_before_pruning": 619,
+   "flights_after_pruning": 270,
+   "launch_points_used": 262,
+   "legacy_flights": 270,
+   "legacy_launch_points": 262
+  },
+  "routes": 564,
+  "spare_routes": 0,
+  "variables": 578,
+  "over_variable_limit": false,
+  "coverable": 14,
+  "enumeration_seconds": 0.8179130419739522
+ },
+ {
+  "case": "8",
+  "territory": false,
+  "targets": 8,
+  "max_recoverable": 8,
+  "lower_bound_min": 85.00626772094077,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 2,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 2 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.0795259170117788,
+  "bounds_seconds": 0.020469125011004508,
+  "candidates": {
+   "sensor_launch_pairs": 425,
+   "flights_before_pruning": 425,
+   "flights_after_pruning": 223,
+   "launch_points_used": 223,
+   "legacy_flights": 223,
+   "legacy_launch_points": 223
+  },
+  "routes": 108,
+  "spare_routes": 0,
+  "variables": 116,
+  "over_variable_limit": false,
+  "coverable": 8,
+  "enumeration_seconds": 0.1126016250345856
+ },
+ {
+  "case": "8",
+  "territory": true,
+  "targets": 8,
+  "max_recoverable": 8,
+  "lower_bound_min": 85.00626772094077,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 2,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 2 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.07955079100793228,
+  "bounds_seconds": 0.0156959579908289,
+  "candidates": {
+   "sensor_launch_pairs": 425,
+   "flights_before_pruning": 425,
+   "flights_after_pruning": 223,
+   "launch_points_used": 223,
+   "legacy_flights": 223,
+   "legacy_launch_points": 223
+  },
+  "routes": 33,
+  "spare_routes": 0,
+  "variables": 41,
+  "over_variable_limit": false,
+  "coverable": 8,
+  "enumeration_seconds": 0.024098999972920865
+ },
+ {
+  "case": "16",
+  "territory": false,
+  "targets": 16,
+  "max_recoverable": 16,
+  "lower_bound_min": 91.99710760664529,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 3,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 3 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.17521045898320153,
+  "bounds_seconds": 0.036854583013337106,
+  "candidates": {
+   "sensor_launch_pairs": 997,
+   "flights_before_pruning": 997,
+   "flights_after_pruning": 439,
+   "launch_points_used": 439,
+   "legacy_flights": 439,
+   "legacy_launch_points": 439
+  },
+  "routes": 2088,
+  "spare_routes": 0,
+  "variables": 2104,
+  "over_variable_limit": false,
+  "coverable": 16,
+  "enumeration_seconds": 7.160346083051991
+ },
+ {
+  "case": "16",
+  "territory": true,
+  "targets": 16,
+  "max_recoverable": 16,
+  "lower_bound_min": 91.99710760664529,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 3,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 3 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.17629879200831056,
+  "bounds_seconds": 0.02817908301949501,
+  "candidates": {
+   "sensor_launch_pairs": 997,
+   "flights_before_pruning": 997,
+   "flights_after_pruning": 439,
+   "launch_points_used": 439,
+   "legacy_flights": 439,
+   "legacy_launch_points": 439
+  },
+  "routes": 380,
+  "spare_routes": 0,
+  "variables": 396,
+  "over_variable_limit": false,
+  "coverable": 16,
+  "enumeration_seconds": 1.1643713749945164
+ },
+ {
+  "case": "24",
+  "territory": false,
+  "targets": 24,
+  "max_recoverable": 24,
+  "lower_bound_min": 107.7847257219896,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 4,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 4 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.28599258401663974,
+  "bounds_seconds": 0.05629049998242408,
+  "candidates": {
+   "sensor_launch_pairs": 1472,
+   "flights_before_pruning": 1472,
+   "flights_after_pruning": 637,
+   "launch_points_used": 637,
+   "legacy_flights": 637,
+   "legacy_launch_points": 637
+  },
+  "routes": null,
+  "timeout_seconds": 180.0,
+  "enumeration_seconds": 180.01849008299178
+ },
+ {
+  "case": "24",
+  "territory": true,
+  "targets": 24,
+  "max_recoverable": 24,
+  "lower_bound_min": 107.7847257219896,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 4,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 4 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.30409400002099574,
+  "bounds_seconds": 0.045002666010987014,
+  "candidates": {
+   "sensor_launch_pairs": 1472,
+   "flights_before_pruning": 1472,
+   "flights_after_pruning": 637,
+   "launch_points_used": 637,
+   "legacy_flights": 637,
+   "legacy_launch_points": 637
+  },
+  "routes": 4557,
+  "spare_routes": 0,
+  "variables": 4581,
+  "over_variable_limit": false,
+  "coverable": 24,
+  "enumeration_seconds": 31.99148329196032
+ },
+ {
+  "case": "32",
+  "territory": false,
+  "targets": 32,
+  "max_recoverable": 32,
+  "lower_bound_min": 119.14539037234921,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 5,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 5 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.5151278339908458,
+  "bounds_seconds": 0.08488362497882918,
+  "candidates": {
+   "sensor_launch_pairs": 2102,
+   "flights_before_pruning": 2102,
+   "flights_after_pruning": 916,
+   "launch_points_used": 916,
+   "legacy_flights": 915,
+   "legacy_launch_points": 915
+  },
+  "routes": null,
+  "timeout_seconds": 180.0,
+  "enumeration_seconds": 180.16413391695824
+ },
+ {
+  "case": "32",
+  "territory": true,
+  "targets": 32,
+  "max_recoverable": 32,
+  "lower_bound_min": 119.41268766466733,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 5,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 5 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.5367520000436343,
+  "bounds_seconds": 0.06391099997563288,
+  "candidates": {
+   "sensor_launch_pairs": 2102,
+   "flights_before_pruning": 2102,
+   "flights_after_pruning": 916,
+   "launch_points_used": 916,
+   "legacy_flights": 915,
+   "legacy_launch_points": 915
+  },
+  "routes": null,
+  "timeout_seconds": 180.0,
+  "enumeration_seconds": 180.13754816597793
+ },
+ {
+  "case": "40",
+  "territory": false,
+  "targets": 40,
+  "max_recoverable": 40,
+  "lower_bound_min": 152.44498783931974,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 6,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 6 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.6350555419921875,
+  "bounds_seconds": 0.10739945800742134,
+  "candidates": {
+   "sensor_launch_pairs": 2549,
+   "flights_before_pruning": 2549,
+   "flights_after_pruning": 1134,
+   "launch_points_used": 1117,
+   "legacy_flights": 1133,
+   "legacy_launch_points": 1116
+  },
+  "routes": null,
+  "timeout_seconds": 180.0,
+  "enumeration_seconds": 180.18405862501822
+ },
+ {
+  "case": "40",
+  "territory": true,
+  "targets": 40,
+  "max_recoverable": 40,
+  "lower_bound_min": 152.80529713659487,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 6,
+   "search_rule": "auto",
+   "truncated": true,
+   "note": "探索の打ち切り：1 台 6 飛行まで数え上げる（物理上限は通常 5・予備あり 9 飛行）。近似"
+  },
+  "preprocessing_seconds": 0.6378203330095857,
+  "bounds_seconds": 0.08461766695836559,
+  "candidates": {
+   "sensor_launch_pairs": 2549,
+   "flights_before_pruning": 2549,
+   "flights_after_pruning": 1134,
+   "launch_points_used": 1117,
+   "legacy_flights": 1133,
+   "legacy_launch_points": 1116
+  },
+  "routes": null,
+  "timeout_seconds": 180.0,
+  "enumeration_seconds": 180.16442508302862
+ },
+ {
+  "case": "44",
+  "territory": false,
+  "targets": 44,
+  "max_recoverable": 44,
+  "lower_bound_min": 277.0,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 9,
+   "search_rule": "auto",
+   "truncated": false,
+   "note": "打ち切りなし（物理上限の 9 飛行まで数え上げる）"
+  },
+  "preprocessing_seconds": 0.8044017080101185,
+  "bounds_seconds": 0.15913908299989998,
+  "candidates": {
+   "sensor_launch_pairs": 2864,
+   "flights_before_pruning": 2864,
+   "flights_after_pruning": 1230,
+   "launch_points_used": 1213,
+   "legacy_flights": 1229,
+   "legacy_launch_points": 1212
+  },
+  "routes": null,
+  "timeout_seconds": 180.0,
+  "enumeration_seconds": 180.18473904195707
+ },
+ {
+  "case": "44",
+  "territory": true,
+  "targets": 44,
+  "max_recoverable": 44,
+  "lower_bound_min": 277.0,
+  "limits": {
+   "physical_max_flights": 5,
+   "physical_max_flights_spare": 9,
+   "spare_total": 1,
+   "spare_per_vehicle_max": 1,
+   "search_max_flights": 9,
+   "search_rule": "auto",
+   "truncated": false,
+   "note": "打ち切りなし（物理上限の 9 飛行まで数え上げる）"
+  },
+  "preprocessing_seconds": 0.7268209999892861,
+  "bounds_seconds": 0.08692262496333569,
+  "candidates": {
+   "sensor_launch_pairs": 2864,
+   "flights_before_pruning": 2864,
+   "flights_after_pruning": 1230,
+   "launch_points_used": 1213,
+   "legacy_flights": 1229,
+   "legacy_launch_points": 1212
+  },
+  "routes": null,
+  "timeout_seconds": 180.0,
+  "enumeration_seconds": 180.19410262501333
+ }
+]

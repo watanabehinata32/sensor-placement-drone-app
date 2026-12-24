@@ -304,6 +304,19 @@ def sum_objective(params):
     return 'sqsum' if params.get('time_power') == 2 else 'sum'
 
 
+def cvrp_candidates(problem):
+    """CVRP 型の候補数（間引き前＝共通の物理条件で届く組、間引き後＝拠点ごとの代表地点）."""
+    from core.phase2_cvrp_model import build_base_representatives
+    bases = build_base_representatives(problem)
+    return dict(
+        sensor_launch_pairs=sum(len(c) for c in problem.candidates.values()),
+        launch_points_used=len({p.launch_id for c in problem.candidates.values() for p in c}),
+        representatives_by_base={b: len(d.candidates) for b, d in bases.items()},
+        note='間引き前＝共通の物理条件で届く（センサー, 離陸点）の組（DP の再最適化はこの全候補を使う）。'
+             '間引き後＝拠点ごとに 1 基 1 か所の代表地点（訪問枠モデルと最大フローが使う。CVRP 型の特徴）',
+    )
+
+
 def run_cvrp_deadline(job, mon):
     from core.phase2_cvrp_ae import AmplifyDeadlineSolver
     from core.phase2_cvrp_deadline import SearchSettings, solve_deadline_cvrp
@@ -319,12 +332,13 @@ def run_cvrp_deadline(job, mon):
     preprocessing = perf_counter() - t0
     install_cvrp(mon)
     direct = job['method'] == 'cvrp_direct'
+    search_seconds = remaining_seconds(job, mon, p['search_seconds'])   # 共通の制限時間の残りで頭打ち
     if direct:
-        settings = SearchSettings('feasibility', search_seconds=p['search_seconds'], solver_ms=p['solver_ms'])
+        settings = SearchSettings('feasibility', search_seconds=search_seconds, solver_ms=p['solver_ms'])
         mon.search_stage = '直接最小化（Amplify AE）'
     else:
         objective = sum_objective(p) if method['objective'] == 'sum' else method['objective']
-        settings = SearchSettings(objective, p['max_deadlines'], p['retries'], p['search_seconds'],
+        settings = SearchSettings(objective, p['max_deadlines'], p['retries'], search_seconds,
                                   p['solver_ms'], p['resolution_min'], square_delta_min=p.get('square_delta_min', 1.0))
         mon.search_stage = f'締切探索（Amplify AE・{objective}）'
     mon.stage('最大フロー・古典初期計画・下界')
@@ -368,7 +382,8 @@ def run_cvrp_deadline(job, mon):
             ae_improvements=ae_improvements, overlap=na(NOT_APPLICABLE),
         ),
         details=dict(error_types=metrics['error_types'], variables_by_call=metrics['variables_by_call'],
-                     seconds=s, cache=outcome.cache_stats,
+                     seconds=s, cache=outcome.cache_stats, candidates=cvrp_candidates(problem),
+                     search_seconds_applied=search_seconds,
                      allocations=[dict(spares=sorted(problem.vehicles[i].vehicle_id for i in a.spares),
                                        flow_upper=a.flow_upper, stop_reason=a.stop_reason,
                                        representative_upper_min=a.representative_upper_min,
@@ -392,10 +407,11 @@ def run_cvrp_checkpoint(job, mon):
     problem = data.cvrp_problem(job['conditions'])
     preprocessing = perf_counter() - t0
     install_cvrp(mon)
-    search = SearchSettings(objective=sum_objective(p), search_seconds=p['search_seconds'],
+    search_seconds = remaining_seconds(job, mon, p['search_seconds'])   # 共通の制限時間の残りで頭打ち
+    search = SearchSettings(objective=sum_objective(p), search_seconds=search_seconds,
                             solver_ms=p.get('solver_ms', SearchSettings.solver_ms),
                             square_delta_min=p.get('square_delta_min', 1.0))
-    settings = HybridSettings(search, warmup_seconds=p['warmup_seconds'])
+    settings = HybridSettings(search, warmup_seconds=min(p['warmup_seconds'], search_seconds))
     mon.stage(f'最大フロー・古典初期計画のあと、初回古典局所探索（{p["warmup_seconds"]:g} 秒）')
     checkpoint = prepare_hybrid_checkpoint(problem, settings=settings, seed=p['seed'])
     search_started = perf_counter()
@@ -483,6 +499,7 @@ def run_cvrp_checkpoint(job, mon):
                         label=f'初回古典局所探索後（{p["warmup_seconds"]:g} 秒）のチェックポイント'),
         trace=trace, perf=perf,
         details=dict(seconds=s, cache=result.cache_stats, calls=calls, group_size=group,
+                     candidates=cvrp_candidates(problem), search_seconds_applied=search_seconds,
                      progress=[asdict(ev) for ev in result.progress], trace_offset_seconds=offset,
                      error_types=metrics['error_types'] if metrics else [],
                      variables_by_call=metrics['variables_by_call'] if metrics else []),
@@ -596,49 +613,108 @@ def run_hybrid(job, mon):
     )
 
 
+def job_end_at(job, mon):
+    """共通の制限時間（job['time_limit'] 秒。計算用プロセスの開始から数える壁時計）の締めの時刻。なければ None."""
+    limit = job.get('time_limit')
+    return None if not limit else mon.started + float(limit)
+
+
+def remaining_seconds(job, mon, requested):
+    """方式の探索時間（requested 秒）を、共通の制限時間の残りで頭打ちにする（少なくとも 1 秒）."""
+    end_at = job_end_at(job, mon)
+    if end_at is None:
+        return requested
+    return max(1.0, min(float(requested), end_at - perf_counter()))
+
+
 def run_enumeration(job, mon):
     import core.phase2 as enumeration
+    from core.phase2_common_bounds import common_bounds
+    from core.phase2_verify import verify_plan
     from core.solvers import make_amplify_client
     from server import data
 
     p, cond = job['params'], job['conditions']
     token = _token(True)
-    mon.stage('① 前処理（走行時間と飛行の数え上げ）')
+    limits = [x for x in (job.get('time_limit'), p.get('search_seconds')) if x]
+    end_at = mon.started + min(limits) if limits else None
+    mon.stage('① 前処理（道路網・走行時間・飛行の数え上げ）')
     t0 = perf_counter()
-    pre = data.app_network().run(cond['closed'], cond['down'], cond['bases'])
-    cfg = data.app_config(cond['fleet'])
+    pre, inst = data.app_instance(cond)
     preprocessing = perf_counter() - t0
+    # 共通の最大回復数（最大フローの上界）と理論下界。共通の物理条件のときだけ（従来の前処理とは候補が違うため）
+    common = None
+    bounds_seconds = 0.0
+    if data.uses_common_physical(cond):
+        mon.stage('共通の最大回復数（最大フロー）と理論下界')
+        t1 = perf_counter()
+        common = common_bounds(data.cvrp_problem(cond))
+        bounds_seconds = perf_counter() - t1
+        mon.send('bounds', _bounds_cvrp(common.max_recoverable, None, common.lower_bound_min,
+                                        common.capacity_lower_min, common.slot_flow_lower_min), mon.elapsed())
     log = AmplifyCallLog()
     mon.patch(enumeration, 'solve', solve_wrapper_factory(mon, log))
-    timing = dict(enumerate=None)
-
-    def enumerate_wrapper(original):
-        def enumerate_routes(*args, **kwargs):
-            start = perf_counter()
-            try:
-                return original(*args, **kwargs)
-            finally:
-                timing['enumerate'] = perf_counter() - start
-        return enumerate_routes
-    mon.patch(enumeration, 'enumerate_routes', enumerate_wrapper)
+    verification = dict(seconds=0.0, count=0)
 
     def deadline_wrapper(original):
-        def solve_one_deadline(inst, routes, deadline, client, penalty):
-            result = original(inst, routes, deadline, client, penalty)
+        def solve_one_deadline(inst, routes, deadline, client, penalty, *args, **kwargs):
+            result = original(inst, routes, deadline, client, penalty, *args, **kwargs)
             if not result['violations']:
-                mon.offer(len(inst.targets) - len(result['marked']), float(result['latest']),
-                          lambda: instance_plan_compact(inst, result['chosen'], ()))
+                # 共通の独立検証器（verify_plan）を通った計画だけを、検証が終わった時刻で記録する
+                start = perf_counter()
+                check = verify_plan(inst, result['chosen'], result['spares'])
+                verification['seconds'] += perf_counter() - start
+                verification['count'] += 1
+                if not check['violations']:
+                    mon.offer(len(check['recovered']), float(check['makespan_recovery']),
+                              lambda: instance_plan_compact(inst, result['chosen'], result['spares']))
             return result
         return solve_one_deadline
     mon.patch(enumeration, 'solve_one_deadline', deadline_wrapper)
 
-    out = enumeration.solve_phase2(pre, cfg, make_amplify_client(token, p['solver_ms']), end_mode=cond['end_mode'],
-                                   penalty=p['penalty'], progress=mon.stage,
-                                   allowed_bases=data.territory_allowed(cond))
+    outcome = None
+    out = None
+    try:
+        out = enumeration.solve_phase2(
+            pre, None, make_amplify_client(token, p['solver_ms']), end_mode=cond['end_mode'], penalty=p['penalty'],
+            max_flights_per_route=p.get('max_flights_per_route') or None, progress=mon.stage, inst=inst,
+            target_recovered=common.max_recoverable if common else None, end_at=end_at)
+    except enumeration.EnumerationTimeLimit as error:
+        outcome = dict(code='TIMEOUT_ENUMERATION', label=str(error))
+    except enumeration.VariableLimitExceeded as error:
+        outcome = dict(code='VARIABLE_LIMIT', label=str(error), variables=error.n_variables, limit=error.limit)
     solve_wall = perf_counter() - t0
-    inst = out['inst']
+    calls = log.summary()
+    summary_pre = pre['summary']
+    candidates = dict(
+        launch_points_total=summary_pre.get('launch_points_total'),
+        launch_points_usable=summary_pre.get('launch_candidates_usable'),
+        sensor_launch_pairs=summary_pre.get('sensor_launch_pairs'),
+        flights_before_pruning=summary_pre.get('flights_before_pruning'),
+        flights_after_pruning=summary_pre.get('flights'),
+        launch_points_after_pruning=summary_pre.get('launch_points_used'),
+        note='間引き前＝共通の物理条件で届く（センサー, 離陸点）の組。間引き後＝支配される離陸点を除いた飛行（総数え上げ型の特徴）',
+    )
+    bounds = (_bounds_cvrp(common.max_recoverable, None, common.lower_bound_min, common.capacity_lower_min,
+                           common.slot_flow_lower_min) if common else
+              dict(max_recoverable=na('計測対象外（従来の前処理では共通の最大回復数を計算しない）'),
+                   max_recoverable_proven=False, lower_bound_min=na('計測対象外（従来の前処理）')))
+    bounds['reachable'] = len(inst.targets)
+    if out is None or out['eval'] is None:
+        if outcome is None:
+            outcome = dict(code='TIMEOUT_NO_SOLUTION', label='制限時間内に AE を呼び出せず、計画がありません')
+        steps = (out or {}).get('steps')
+        return dict(
+            plan=None, recovered=None, recovery_min=None, unreachable=list(inst.unreachable),
+            source=None, ae_failure=outcome['label'], stop_reason=outcome['code'], outcome=outcome,
+            bounds=bounds, initial=None,
+            perf=dict(total_wall=solve_wall, preprocessing=preprocessing, common_bounds=bounds_seconds,
+                      anneal_calls=calls['calls'], variables=outcome.get('variables') or na(NOT_MEASURED)),
+            details=dict(candidates=candidates, steps=steps, amplify_calls=log.calls),
+        )
     ev = out['eval']
-    step4 = out['steps']['step4']
+    steps = out['steps']
+    step3, step4 = steps['step3'], steps['step4']
     tries = step4.get('tries', [])
     found = [t for t in tries if t['found']]
     improvements, best_so_far = 0, None
@@ -646,38 +722,42 @@ def run_enumeration(job, mon):
         if best_so_far is not None and t['latest'] < best_so_far - TOLERANCE:
             improvements += 1
         best_so_far = t['latest'] if best_so_far is None else min(best_so_far, t['latest'])
-    calls = log.summary()
     initial = found[0] if found else None
+    stopped = step4.get('stop_reason') == 'time_limit'
+    outcome = dict(code='TIME_LIMIT' if stopped else 'COMPLETED',
+                   label='共通の制限時間で締切探索を止めた（それまでの最良の検証済み計画）' if stopped else '締切探索が収束した')
+    ae_wall = calls['wall_seconds'] or 0.0
     return dict(
-        plan=instance_plan_compact(inst, out['routes'], ()), recovered=len(ev['recover_time']),
+        plan=instance_plan_compact(inst, out['routes'], out['spares']), recovered=len(ev['recover_time']),
         recovery_min=ev['makespan_recovery'], unreachable=list(inst.unreachable),
         source=dict(code='ROUTE_SELECTION_QUBO', label='ルート選択 QUBO（AE）で選んだルート', annealing=True)
         if found else dict(code='VIOLATING', label='締切なしでも決まりを守れなかった AE の解（⚠）', annealing=True),
-        ae_failure=None if calls['calls'] else 'AE を一度も呼び出していません', stop_reason=None,
-        bounds=dict(max_recoverable=na('計測対象外（この方式は最大回復数を計算しない）'), max_recoverable_proven=False,
-                    reachable=len(inst.targets),
-                    lower_bound_min=na('計測対象外（この方式は理論下界を計算しない）'),
-                    search_lower_min=step4.get('lower_bound_search'),
-                    search_lower_note='探索上の暫定下限（アニーリングで見つからなかった締切。証明ではない）'),
+        ae_failure=None if calls['calls'] else 'AE を一度も呼び出していません', stop_reason=step4.get('stop_reason'),
+        outcome=outcome, bounds=dict(bounds, search_lower_min=step4.get('lower_bound_search'),
+                                     search_lower_note='探索上の暫定下限（アニーリングで見つからなかった締切。証明ではない）',
+                                     max_recovery_reached_by_search=step4.get('max_recovery_reached')),
         initial=dict(recovery_min=initial['latest'], recovered=initial['recovered'],
                      label='締切なしで解いた最初の AE の解') if initial else None,
         perf=dict(
-            total_wall=solve_wall, preprocessing=preprocessing,
-            classical_setup=timing['enumerate'] if timing['enumerate'] is not None else na(NOT_MEASURED),
-            classical_preprocessing=preprocessing + (timing['enumerate'] or 0.0),
-            warmup=na(NOT_APPLICABLE), search_wall=na(NOT_APPLICABLE),
+            total_wall=solve_wall, preprocessing=preprocessing, common_bounds=bounds_seconds,
+            classical_setup=step3['seconds'] + bounds_seconds,
+            classical_preprocessing=preprocessing + bounds_seconds + step3['seconds'],
+            enumeration=step3['seconds'],
+            warmup=na(NOT_APPLICABLE), search_wall=max(0.0, solve_wall - preprocessing - bounds_seconds - step3['seconds']),
             anneal_calls=calls['calls'], anneal_replies=calls['calls'] - sum(1 for c in log.calls if c.get('error')),
             anneal_execution=calls['execution_seconds'] if calls['execution_seconds'] is not None else na(NOT_MEASURED),
-            api_wait=calls['wall_seconds'] if calls['calls'] else na(NOT_APPLICABLE),
+            api_wait=ae_wall if calls['calls'] else na(NOT_APPLICABLE),
             queue=calls['queue_seconds'] if calls['queue_seconds'] is not None else na(NOT_MEASURED),
             dp=na('計測対象外（DP を使わない）'), model_build=na(NOT_MEASURED),
+            verification=verification['seconds'],
             variables=calls['max_variables'] if calls['max_variables'] is not None else step4.get('n_variables'),
             constraints=calls['max_constraints'] if calls['max_constraints'] is not None else na(NOT_MEASURED),
             variables_note='ルート選択 QUBO の Amplify モデルの変数（ルート＋未回収の印）。締切なしのときが最大',
-            constraints_note='Amplify に渡した制約の数の最大値（各拠点の台数以下＋各センサー 1 回の罰則）',
+            constraints_note='Amplify に渡した制約の数の最大値（各拠点の台数以下＋予備の個数以下＋各センサー 1 回の罰則）',
             ae_improvements=improvements, overlap=na(NOT_APPLICABLE),
         ),
-        details=dict(steps=out['steps'], marked_unrecovered=out.get('marked_unrecovered'),
+        details=dict(candidates=candidates, steps=steps, limits=step3['limits'],
+                     marked_unrecovered=out.get('marked_unrecovered'),
                      qubo_violations=out['violations'], amplify_calls=log.calls),
     )
 
@@ -705,7 +785,10 @@ def entry(conn, job):
     signal.signal(signal.SIGTERM, _terminate_children)
     started = perf_counter()
     mon = Monitor(conn, started)
-    mon.send('started', dict(pid=os.getpid(), threads={k: os.environ.get(k) for k in THREAD_LIMITS}), 0.0)
+    import time as _time
+    # wall: 計算用プロセスの開始時刻（time.time）。親は、ジョブ開始からの経過秒にそろえるのに使う
+    mon.send('started', dict(pid=os.getpid(), threads={k: os.environ.get(k) for k in THREAD_LIMITS},
+                             wall=_time.time() - (perf_counter() - started)), 0.0)
     try:
         result = RUNNERS[job['method']](job, mon)
         result['live_events'] = mon.events

@@ -39,6 +39,9 @@ PARAMS = {
                             '最終計画の採否はどちらも「回復数 → 最後の回復時刻」の辞書式で変わらない'),
     'square_delta_min': dict(label='2乗和の量子化幅', unit='分', type='float', min=0.01, max=60, step=0.5,
                              help='2 乗和のときの τ[v] の刻み。締切 T[v] ≤ D はそのまま課すので、刻みで締切の判定は変わらない'),
+    'max_flights_per_route': dict(label='1台の最大飛行回数（探索の打ち切り）', unit='回', type='int', min=0, max=9, step=1,
+                                  help='総数え上げ型でルートを数え上げる深さ。0 = 自動（ceil(回れる数÷台数)+1、容量が足りなければ予備の分まで）。'
+                                       '物理上限（通常 5・予備あり 9 飛行）より小さいと近似（実験記録に truncated と残す）'),
     'max_iterations': dict(label='1つの締切での割当QUBOの最大反復回数', unit='回', type='int', min=1, max=200, step=1,
                            help='同じ締切 D で「割当 QUBO → 車両別 DP → カット」をくり返す上限'),
 }
@@ -53,27 +56,37 @@ CVRP_PROBLEM_NOTES = [
     '帰着できない巡回は不可。帰着時刻は参考値で、目的には入れない',
 ]
 APP_NETWORK_NOTES = [
-    '道路網はアプリ従来の前処理（離陸候補 250 m 間隔＋端点＋最寄り点、1 m 以内の点を統合）を使う。CVRP 型の候補集合とは一致しない',
+    '道路網はアプリ従来の前処理（離陸候補 250 m 間隔＋端点＋最寄り点、1 m 以内の点を統合、時間は小数 3 桁）を使う。'
+    '共通の物理条件（common-v1）とは一致しない（比較・検証用に保持）',
 ]
+COMMON_PHYSICAL_NOTES = [
+    '共通の物理条件 common-v1（core/physical.py）：CVRP 型と同じ道路網・離陸候補（250 m 間隔＋区間端点＋センサー最寄り点、'
+    '同じ位置の点だけを統合）・一方通行を守る走行時間（丸めない）・往復 20 km・1 飛行 1 基',
+]
+# physical: 方式が使う物理条件（core/physical.py）。common-v1 = 総数え上げ型・CVRP 型で共通、app-legacy = 従来の前処理
 
 METHODS = [
     dict(
         id='enumeration', label='総数え上げ型', family='route_enumeration',
-        version='ルート全列挙＋締切 D 二分探索（main 08da6d0 の core/phase2.py）',
+        version='ルート全列挙＋締切 D 二分探索（main 08da6d0 の core/phase2.py）＋予備バッテリー・共通物理条件・共通最大回復数（phase2-evaluation-unify）',
         summary='拠点ごとに車 1 台が回るルートを全部数え上げ、「どのルートを選ぶか」を QUBO にして Amplify AE で選ぶ。'
                 '締切 D より遅いルートを外して解き直す二分探索で、最後の回復時刻を縮める。',
-        roles=dict(classical='前処理（走行時間・離陸地点）、ルートの全列挙（1 台の最大飛行回数は自動）、二分探索の制御、予定表と検証',
-                   annealing='ルート選択 QUBO（各拠点の台数以下・各センサー 1 回）を締切ごとに 1〜2 回解く'),
-        uses_ae=True, params=['solver_ms', 'penalty'],
-        defaults=dict(solver_ms=3000, penalty=1.0),
-        default_source='README・main の既定（Amplify 3000 ms・罰則 1 倍）',
-        supports=dict(territory=True, end_mode_return=True, spare_battery=False, max_down=None, seed=False, time_budget=False),
-        problem_notes=APP_NETWORK_NOTES + [
-            '予備バッテリーは扱わない（1 台 5 飛行まで）。評価仕様の「予備 1 個」とは条件が異なる',
-            '1 台の最大飛行回数を ceil(回れる数 ÷ 台数)+1（上限 5）で打ち切る近似。厳密解ではない',
-            '全体の時間上限はない（二分探索が収束するまで。中断は可能）。最大回復数・理論下界は計算しない',
+        roles=dict(classical='前処理（共通の道路網・走行時間・離陸地点）、共通の最大回復数（最大フロー）と理論下界、'
+                             'ルートの全列挙（1 台の最大飛行回数は自動）、二分探索の制御、予定表と独立検証',
+                   annealing='ルート選択 QUBO（各拠点の台数以下・予備を使うルートは予備の個数以下・各センサー 1 回）を締切ごとに 1〜2 回解く'),
+        uses_ae=True, params=['search_seconds', 'solver_ms', 'penalty', 'max_flights_per_route'],
+        defaults=dict(search_seconds=1800, solver_ms=3000, penalty=1.0, max_flights_per_route=0),
+        default_source='README・main の既定（Amplify 3000 ms・罰則 1 倍・最大飛行回数は自動）。全体探索時間は前処理を含む壁時計の上限',
+        supports=dict(territory=True, end_mode_return=True, spare_battery=True, max_down=None, seed=False, time_budget=True),
+        physical='common-v1',
+        problem_notes=COMMON_PHYSICAL_NOTES + [
+            '目的は辞書式（① 共通の最大回復数 → ② その数のまま最後の回復時刻を最小）。最大回復数に届かなければ届いた数で続け、記録に残す',
+            '予備バッテリー：全体 1 個・1 台 1 個まで・積んだ車は +4 飛行（最大 9 飛行）。通常の回数を超えるルートが予備を使う',
+            '1 台の最大飛行回数（探索の打ち切り）が物理上限より小さいときは近似（厳密解ではない。実験記録に truncated と残す）',
+            '全体探索時間は前処理・数え上げを含む壁時計の上限。変数が Amplify の上限 16,384 を超えると AE に投入しない',
         ],
-        sources=['core/phase2.py', 'core/routing.py', 'core/preprocess.py'],
+        sources=['core/phase2.py', 'core/routing.py', 'core/preprocess.py', 'core/physical.py',
+                 'core/phase2_common_bounds.py'],
     ),
     dict(
         id='hybrid', label='担当割当型ハイブリッド', family='assignment_hybrid',
@@ -86,6 +99,7 @@ METHODS = [
         defaults=dict(search_seconds=60, solver_ms=3000, resolution_min=1.0, max_iterations=12),
         default_source='solve_hybrid の既定（60 秒・刻み 1 分・反復 12 回）とアプリの Amplify 3000 ms',
         supports=dict(territory=False, end_mode_return=True, spare_battery=True, max_down=None, seed=False, time_budget=True),
+        physical='app-legacy',
         problem_notes=APP_NETWORK_NOTES + [
             '予備バッテリーを扱う（全体 1 個・1 台 0〜1 個・+4 飛行。scenario.json の値）',
             'API では回復締切・帰着締切・担当禁止も指定できる（画面からは指定しない）',
@@ -104,6 +118,7 @@ METHODS = [
         defaults=dict(search_seconds=60, solver_ms=3000, max_deadlines=16, retries=1, resolution_min=1.0),
         default_source='tools/run_cvrp_deadline.py の既定',
         supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=False, time_budget=True),
+        physical='common-v1',
         problem_notes=CVRP_PROBLEM_NOTES, objective='feasibility',
         sources=['core/phase2_cvrp.py', 'core/phase2_cvrp_deadline.py', 'core/phase2_cvrp_model.py',
                  'core/phase2_cvrp_ae.py', 'core/phase2_cvrp_cache.py'],
@@ -120,6 +135,7 @@ METHODS = [
                       time_power=1, square_delta_min=1.0),
         default_source='tools/run_cvrp_deadline.py の既定（--objective sum）。2 乗和は phase2-sqsum で追加（既定は 1 乗和）',
         supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=False, time_budget=True),
+        physical='common-v1',
         problem_notes=CVRP_PROBLEM_NOTES, objective='sum',
         sources=['core/phase2_cvrp.py', 'core/phase2_cvrp_deadline.py', 'core/phase2_cvrp_model.py',
                  'core/phase2_cvrp_ae.py', 'core/phase2_cvrp_cache.py'],
@@ -134,6 +150,7 @@ METHODS = [
         defaults=dict(search_seconds=60, solver_ms=3000, delta_min=1.0),
         default_source='tools/run_cvrp_deadline.py の既定（--objective direct --delta-min 1）',
         supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=False, time_budget=True),
+        physical='common-v1',
         problem_notes=CVRP_PROBLEM_NOTES,
         sources=['core/phase2_cvrp_direct.py', 'core/phase2_cvrp_deadline.py', 'core/phase2_cvrp_model.py',
                  'core/phase2_cvrp_ae.py'],
@@ -151,6 +168,7 @@ METHODS = [
                       time_power=1, square_delta_min=1.0),
         default_source='tools/run_cvrp_subproblem.py / run_cvrp_parallel.py の既定（60 秒・初回 10 秒・3000 ms・3 台・シード 0）',
         supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=True, time_budget=True),
+        physical='common-v1',
         problem_notes=CVRP_PROBLEM_NOTES + ['予備配分はチェックポイントで最良だった配分に固定して部分問題を解く'],
         sources=['core/phase2_cvrp_hybrid.py', 'core/phase2_cvrp_subproblem.py', 'core/phase2_cvrp_local.py',
                  'core/phase2_cvrp_deadline.py', 'core/phase2_cvrp_model.py', 'core/phase2_cvrp_ae.py'],
@@ -167,6 +185,7 @@ METHODS = [
         default_source='tools/run_cvrp_parallel.py の既定（60 秒・初回 10 秒・3000 ms・シード 0。部分問題は 3 台固定）',
         supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=True, time_budget=True,
                       overlap=True),
+        physical='common-v1',
         problem_notes=CVRP_PROBLEM_NOTES + ['部分問題の車両数は 3 台に固定（core の実装どおり）'],
         sources=['core/phase2_cvrp_parallel.py', 'core/phase2_cvrp_hybrid.py', 'core/phase2_cvrp_subproblem.py',
                  'core/phase2_cvrp_local.py', 'core/phase2_cvrp_ae.py'],
@@ -182,6 +201,7 @@ METHODS = [
         defaults=dict(search_seconds=60, warmup_seconds=10, seed=0),
         default_source='tools/run_cvrp_parallel.py の方式 A（60 秒・初回 10 秒・シード 0）',
         supports=dict(territory=True, end_mode_return=False, spare_battery=True, max_down=44, seed=True, time_budget=True),
+        physical='common-v1',
         problem_notes=CVRP_PROBLEM_NOTES,
         sources=['core/phase2_cvrp_local.py', 'core/phase2_cvrp_hybrid.py', 'core/phase2_cvrp_deadline.py'],
     ),

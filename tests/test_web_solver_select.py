@@ -153,7 +153,7 @@ class WebApiTest(unittest.TestCase):
         self.assertEqual(record['case']['id'], '8')
         self.assertEqual(record['perf']['anneal_calls'], 0)
         self.assertEqual(record['perf']['variables'], {'na': '計測対象外'})
-        self.assertEqual(record['implementation']['integration'], 'phase2-web-solver-select v1')
+        self.assertEqual(record['implementation']['integration'], 'phase2-evaluation-unify v1')
         view = state['result']
         self.assertEqual(len(view['recover_time']), 8)
         self.assertEqual(sum(len(v['flights']) for v in view['vehicles']), 8)

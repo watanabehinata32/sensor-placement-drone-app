@@ -329,6 +329,7 @@ def _phase2_method(req, conditions):
         extras = dict(allow_unserved=req.allow_unserved, recovery_deadlines=dict(req.recovery_deadlines),
                       return_deadlines=dict(req.return_deadlines),
                       forbidden_assignments=[list(x) for x in req.forbidden_assignments])
+    shared_data.attach_physical(conditions, method)
     return method_id, params, extras
 
 

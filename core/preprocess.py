@@ -66,11 +66,21 @@ def minutes_or_none(v):
 # 道路網
 # ============================================================
 class RoadNetwork:
+    # 共通の物理条件（core/physical.py の common-v1）を使う子クラスは、次の 3 つを上書きする。
+    #   directed       … 一方通行を守る向きありのグラフで走行時間を求め、拠点から行けて拠点へ戻れる頂点だけを使う
+    #   exact_times    … 走行時間・飛行時間を丸めずに持つ（表示のときだけ丸める）
+    #   max_round_trip_m … 往復距離の上限（片道はその半分まで）
+    # 従来のアプリの前処理（担当割当型が使う）は、向きなし・小数 3 桁に丸める・往復上限なし のまま。
+    directed = False
+    exact_times = False
+    max_round_trip_m = math.inf
+
     def __init__(self, segments, nodes, sensors, cfg=None, *, launch_merge_m=1.0, launchable_highways=None):
         """道路網と離陸候補点を作る。launch_merge_m=0 なら同じ位置の点だけを統合する。"""
         t_start = time.time()
         self.cfg = cfg or Config()
         self.sensors = sensors
+        self.launchable_highways = launchable_highways      # None は「停車できない道路の種類」以外すべて
         reach = self.cfg.drone.one_way_reach_m              # ドローンが片道で行ける距離
         spacing = self.cfg.road.launch_spacing_m            # 離陸候補点の間隔
         no_launch = set(self.cfg.road.no_launch_highways)   # 停車できない道路の種類（高速道路など）
@@ -182,10 +192,19 @@ class RoadNetwork:
         comm_down = [s for s in comm_down if s in self.sensors]
 
         # 1) 通行止めを除いた道路網で、拠点から各頂点までの最短走行時間（秒）
-        graph = self._open_graph(closed)
         base_vertices = [self.vidx[b["node_id"]] for b in bases]
-        sec_from_base = dijkstra(graph, directed=False, indices=base_vertices)   # [拠点, 頂点]
-        reachable_vertex = np.isfinite(sec_from_base).any(0)                     # どれかの拠点から行ける頂点
+        if self.directed:
+            graph = self.open_drive_graph(closed)                                  # 一方通行を守る向きありのグラフ
+            sec_from_base = dijkstra(graph, directed=True, indices=base_vertices)  # [拠点, 頂点]
+            sec_to_base = dijkstra(graph.T.tocsr(), directed=True, indices=base_vertices)   # [拠点, 頂点]（頂点→拠点）
+            # どれかの拠点から行けて、どれかの拠点へ戻れる頂点（CVRP 型の build_cvrp_problem と同じ判定）
+            reachable_vertex = np.isfinite(sec_from_base).any(0) & np.isfinite(sec_to_base).any(0)
+        else:
+            graph = self._open_graph(closed)
+            sec_from_base = dijkstra(graph, directed=False, indices=base_vertices)   # [拠点, 頂点]
+            sec_to_base = None
+            reachable_vertex = np.isfinite(sec_from_base).any(0)                     # どれかの拠点から行ける頂点
+        one_way_limit = min(drone.one_way_reach_m, self.max_round_trip_m / 2)     # 片道の上限（往復上限の半分も見る）
 
         # 2) 使える離陸候補点: 拠点から行けて、乗っている一般道区間が開いている
         def usable(p):
@@ -201,7 +220,7 @@ class RoadNetwork:
         unreachable = []
         nearest_km = {}
         for s in comm_down:
-            near = {i: d for i, d in self.sensor_lp[s].items() if usable_lp[i]}
+            near = {i: d for i, d in self.sensor_lp[s].items() if usable_lp[i] and d <= one_way_limit + EPS}
             near_lp[s] = near
             if near:
                 nearest_km[s] = round(min(near.values()) / 1000, 3)
@@ -248,7 +267,11 @@ class RoadNetwork:
         #    比べるのは（各拠点からの走行時間, 飛行時間）。どれも別の離陸点以上なら、その離陸点を使う理由がない。
         #    （仮定: 離陸点どうしの走行（次の飛行への移動）は比べていない。車 3 台の条件で、間引く前の全部で解いても最適値が同じことは確認した）
         def drive_from_bases(i):
-            return sec_from_base[:, self.launch_points[i]["vertex"]]
+            vertex = self.launch_points[i]["vertex"]
+            if sec_to_base is None:
+                return sec_from_base[:, vertex]
+            # 向きありのときは、拠点へ戻る時間も比べる（行きが同じでも帰りが長い離陸点を残すため）
+            return np.concatenate([sec_from_base[:, vertex], sec_to_base[:, vertex]])
         flights = []
         n_before_pruning = 0
         for combo, options in flights_by_set.items():
@@ -264,7 +287,8 @@ class RoadNetwork:
                 if keep_per_set and len(kept) >= keep_per_set:
                     break
             for _, (i, order, minutes, dist) in kept:
-                flights.append(dict(sensors=list(order), launch=i, flight_min=round(minutes, 3),
+                flights.append(dict(sensors=list(order), launch=i,
+                                    flight_min=float(minutes) if self.exact_times else round(minutes, 3),
                                     flight_km=round(dist / 1000, 3)))
         flights.sort(key=lambda f: (-len(f["sensors"]), f["sensors"], f["flight_min"]))
         used_lp = sorted({f["launch"] for f in flights})
@@ -276,15 +300,22 @@ class RoadNetwork:
         # 6) 拠点と、使う離陸点のすべての組の最短走行時間
         point_vertices = base_vertices + [self.launch_points[i]["vertex"] for i in used_lp]
         labels = [b["base_id"] for b in bases] + [launch_id_of[i] for i in used_lp]
-        sec_between = dijkstra(graph, directed=False, indices=point_vertices)[:, point_vertices]
+        sec_between = dijkstra(graph, directed=self.directed, indices=point_vertices)[:, point_vertices]
+
+        def minutes_out(seconds):
+            if self.exact_times:
+                return None if not np.isfinite(seconds) else float(seconds) / 60
+            return minutes_or_none(seconds / 60)
 
         launch_out = []
         for i in used_lp:
             p = self.launch_points[i]
             launch_out.append(dict(
-                launch_id=p["launch_id"], x=round(p["x"], 1), y=round(p["y"], 1),
+                launch_id=p["launch_id"],
+                x=float(p["x"]) if self.exact_times else round(p["x"], 1),
+                y=float(p["y"]) if self.exact_times else round(p["y"], 1),
                 segment_id=p["segment_id"] or p.get("node_id"), on_node=p["segment_id"] is None,
-                road_name=(self.segments[p["segment_id"]]["name"] if p["segment_id"] else None),
+                road_name=(self.segments[p["segment_id"]].get("name") if p["segment_id"] else None),
                 sensors_in_reach=sorted(sensors_near_lp[i]),
                 drive_min_from_base={b["base_id"]: minutes_or_none(sec_from_base[k, p["vertex"]] / 60)
                                      for k, b in enumerate(bases)},
@@ -296,6 +327,8 @@ class RoadNetwork:
                 comm_down=len(comm_down), reachable=len(targets), unreachable=len(unreachable),
                 closed_segments=len(closed), launch_candidates_usable=int(usable_lp.sum()),
                 launch_points_used=len(used_lp), flights=len(flights), flights_before_pruning=n_before_pruning,
+                launch_points_total=len(self.launch_points),
+                sensor_launch_pairs=sum(len(near_lp[s]) for s in targets),
                 flights_by_size={k: sum(1 for f in flights if len(f["sensors"]) == k)
                                  for k in range(1, drone.max_sensors_per_flight + 1)},
                 bases_reachable_from_each_other=bool(np.isfinite(sec_between[:n_bases, :n_bases]).all()),
@@ -313,7 +346,10 @@ class RoadNetwork:
             bases=bases,
             launch_points=launch_out,
             flights=flights,
-            travel_time_min=dict(labels=labels, matrix=[[minutes_or_none(v / 60) for v in row] for row in sec_between]),
+            travel_time_min=dict(labels=labels, matrix=[[minutes_out(v) for v in row] for row in sec_between]),
+            # 時間の精度：float64（丸めない。表示のときだけ丸める）か round3（従来。小数 3 桁）
+            time_precision="float64" if self.exact_times else "round3",
+            graph="directed" if self.directed else "undirected",
         )
 
     # ------------------------------------------------------------------

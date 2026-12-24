@@ -972,6 +972,8 @@ function basicResultHtml(rec) {
   return rowsHtml([
     ['使用した解法', `${escapeHtml(rec.method_label)}`, escapeHtml(rec.method_version)],
     ['評価ケース', escapeHtml(caseText)],
+    ['物理条件', escapeHtml(rec.physical || (rec.conditions?.physical?.id) || 'app-legacy（記録なし＝従来の前処理）')],
+    ['結果の種別', rec.outcome ? `${escapeHtml(rec.outcome.code)}（${escapeHtml(rec.outcome.label || '')}）` : '<span class="na">記録なし</span>'],
     ['担当範囲', rec.conditions?.territory
       ? `あり（${escapeHtml(rec.conditions.territory.id)}・${escapeHtml(rec.conditions.territory.version)}）` : 'なし（どの拠点も全センサーを回復できる）'],
     ['通信断センサー数', `${s.comm_down} 基${s.unreachable ? `（うちドローンで届かない ${s.unreachable} 基）` : ''}`],

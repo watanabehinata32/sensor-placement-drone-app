@@ -137,6 +137,7 @@ def build_instance(res, cfg=None, end_mode="recovery", cand_per_base=1, extra_ca
     point_of_base = {b["base_id"]: index_of_label[b["base_id"]] for b in res["bases"]}
 
     all_flights = res["flights"]
+    exact = res.get("time_precision") == "float64"     # 共通の物理条件では回復までの分も丸めない
 
     def recover_offsets(f):
         """飛行 f の、離陸から各センサーの回復までの分（直線で飛び、各センサーで 3 分滞空）."""
@@ -146,7 +147,7 @@ def build_instance(res, cfg=None, end_mode="recovery", cand_per_base=1, extra_ca
         for s in f["sensors"]:
             there = np.array([sensors[s]["x"], sensors[s]["y"]])
             t += float(np.hypot(*(there - here))) / meters_per_min + hover
-            out.append(round(t, 3))
+            out.append(t if exact else round(t, 3))
             here = there
         return out
 

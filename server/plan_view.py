@@ -98,7 +98,7 @@ def instance_view(conditions, compact, extra_violations=()):
     ev = evaluate(inst, routes, spares=spares)
     check = verify_plan(inst, routes, spares, allow_unserved=True)
     violations = list(dict.fromkeys(list(extra_violations) + check['violations']))
-    return build_view(inst, routes, spares, ev, data.app_network(), conditions, violations, check)
+    return build_view(inst, routes, spares, ev, data.instance_network(conditions), conditions, violations, check)
 
 
 def plan_view(conditions, compact, extra_violations=()):

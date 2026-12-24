@@ -19,7 +19,14 @@ from .territory import base_allowed
 
 
 class CvrpRoadNetwork(RoadNetwork):
-    """既存の候補生成を使い、離陸候補を正確に同じ位置の場合だけ統合する。"""
+    """既存の候補生成を使い、離陸候補を正確に同じ位置の場合だけ統合する。
+
+    共通の物理条件 common-v1（core/physical.py）の道路網でもある。総数え上げ型も、この道路網の run() で
+    前処理する（一方通行を守る向きありのグラフ・丸めない時間・往復距離の上限）。
+    """
+
+    directed = True
+    exact_times = True
 
     def __init__(self, segments, nodes, sensors, cfg=None, *,
                  launchable_highways=("trunk", "primary", "secondary"), max_round_trip_km=20.0):

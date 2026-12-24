@@ -39,7 +39,8 @@ class FleetSpec:
     #   ・1 台に積めるのは 0〜1 個、全体で spare_total 個まで（先方シナリオ scenario.json の fleet.total_spare_batteries）
     #   ・積んだ車は飛べる回数が flights_per_spare 回増える（scenario.json の dock.charges_per_spare_battery）
     #   ・仮のモデル：予備は「回数」だけを増やし、充電時間などの時刻は変えない（交換式か充電用かは未確認）
-    #   ・今の従来方式（ルート列挙）は予備を使わない。使うのはハイブリッド方式だけ
+    #   ・総数え上げ型（core/phase2.py）・担当割当型・CVRP 型のすべてが予備を使う（総数え上げ型は 2026-12-24 から）
+    #   ・既定値 0 は従来の単体呼び出し用。評価・Web は scenario.json の値（1 個）を渡す
     spare_total: int = 0
     flights_per_spare: int = 4
     launch_setup_min: float = 10.0    # 離陸点に着いてから離陸するまでの準備時間（先方シナリオ）。準備中も充電は進む

@@ -29,8 +29,59 @@ from server.plan_view import plan_view
 from server.settings import APP_DIR
 
 RUNS_DIR = os.path.join(APP_DIR, 'web_runs')
-INTEGRATION_VERSION = 'phase2-web-solver-select v1'
+INTEGRATION_VERSION = 'phase2-evaluation-unify v1'
 TOLERANCE = 1e-6
+# 共通の評価時点（秒。ジョブ開始からの壁時計。評価仕様 v1.2 案 §6）
+EVAL_CHECKPOINTS = (10, 30, 60, 180)
+
+# 結果の種別（評価仕様 v1.2 案 §6：制限時間までに解がなければ、その理由を明示する）
+OUTCOMES = {
+    'COMPLETED': '方式の探索が制限時間内に終わった',
+    'TIME_LIMIT': '共通の制限時間で探索を止めた（それまでの検証済み最良解）',
+    'TIMEOUT_NO_SOLUTION': '制限時間までに独立検証済みの計画が得られなかった',
+    'TIMEOUT_ENUMERATION': '制限時間までにルートの数え上げが終わらなかった',
+    'VARIABLE_LIMIT': 'QUBO の変数が Amplify の上限を超えた（AE に投入しない）',
+    'NO_SOLUTION': '探索は終わったが、独立検証済みの計画がない',
+    'CANCELLED': '利用者が中断した',
+    'ERROR': '計算に失敗した',
+}
+
+
+def max_recovery_proven(max_recoverable, recovered, violations):
+    """最大回復数が証明されたか（全方式で共通の規則）：上界があり、独立検証で違反のない計画がその数を回復した."""
+    return bool(isinstance(max_recoverable, int) and not isinstance(max_recoverable, bool) and recovered is not None
+                and recovered == max_recoverable and not violations)
+
+
+def checkpoint_table(events, *, max_recoverable=None, lower_bound=None, time_limit=None,
+                     checkpoints=EVAL_CHECKPOINTS):
+    """各評価時点 T までに得られた独立検証済みの最良解（回復数 → 最後の回復時刻の辞書式）.
+
+    events: [{t（ジョブ開始からの秒）, recovered, recovery_min}]。t が T を過ぎた解は、T の値に使わない
+    （制限時間の後に得られた解を遡って採用しない）。T が制限時間より後なら評価しない（not_evaluated）。
+    """
+    table = []
+    for limit in checkpoints:
+        row = dict(t=limit)
+        if time_limit is not None and limit > time_limit + TOLERANCE:
+            row.update(status='not_evaluated', note=f'制限時間 {time_limit:g} 秒より後の評価時点')
+            table.append(row)
+            continue
+        eligible = [e for e in events if e.get('t') is not None and e['t'] <= limit + TOLERANCE
+                    and e.get('recovery_min') is not None]
+        best = max(eligible, key=lambda e: (e['recovered'], -e['recovery_min']), default=None)
+        if best is None:
+            row.update(status='no_solution', recovered=None, recovery_min=None, found_at=None,
+                       max_recovery_proven=False, gap_to_lower_min=None, optimal_proven=False)
+        else:
+            proven = isinstance(max_recoverable, int) and best['recovered'] == max_recoverable
+            gap = (best['recovery_min'] - lower_bound if proven and isinstance(lower_bound, (int, float)) else None)
+            # 下界との差が 0（小数の誤差以内）なら、その回復数での最適値と証明できる（真の最適値との差 0）
+            row.update(status='solution', recovered=best['recovered'], recovery_min=best['recovery_min'],
+                       found_at=best['t'], max_recovery_proven=proven, gap_to_lower_min=gap,
+                       optimal_proven=gap is not None and gap <= 1e-6)
+        table.append(row)
+    return table
 
 
 def _now_iso():
@@ -67,7 +118,7 @@ def _num(value):
 
 
 class Job:
-    def __init__(self, job_id, method, params, conditions, case, extras, environment):
+    def __init__(self, job_id, method, params, conditions, case, extras, environment, time_limit=None):
         self.id = job_id
         self.method = method
         self.params = params
@@ -77,6 +128,10 @@ class Job:
         self.environment = environment
         self.created_at = _now_iso()
         self.started = time.monotonic()
+        self.started_wall = time.time()
+        self.time_limit = time_limit      # 共通の制限時間（秒。None は方式の設定のまま）
+        self.worker_offset = 0.0          # 計算用プロセスの開始 − ジョブの開始（秒）。最良解の時刻をジョブ開始からにそろえる
+        self.cancel_reason = None
         self.status = 'running'
         self.stage = '受付'
         self.stage_history = []
@@ -99,7 +154,8 @@ class Job:
 
 
 class JobManager:
-    def __init__(self, git_version, fingerprint):
+    def __init__(self, git_version, fingerprint, runs_dir=None):
+        self.runs_dir = runs_dir or RUNS_DIR      # 評価基盤（tools/run_evaluation.py）は別の場所に保存する
         self.jobs = {}
         self.runs = {}            # run_id → 記録（比較用）
         self.git_version = git_version
@@ -111,20 +167,20 @@ class JobManager:
     # 記録の保存と読み込み
     # ------------------------------------------------------------
     def _load_runs(self):
-        if not os.path.isdir(RUNS_DIR):
+        if not os.path.isdir(self.runs_dir):
             return
-        for name in sorted(os.listdir(RUNS_DIR)):
+        for name in sorted(os.listdir(self.runs_dir)):
             if name.endswith('.json'):
                 try:
-                    with open(os.path.join(RUNS_DIR, name), encoding='utf-8') as f:
+                    with open(os.path.join(self.runs_dir, name), encoding='utf-8') as f:
                         record = json.load(f)
                     self.runs[record['run_id']] = record
                 except (OSError, ValueError, KeyError):
                     continue
 
     def _save(self, record):
-        os.makedirs(RUNS_DIR, exist_ok=True)
-        path = os.path.join(RUNS_DIR, f"{record['run_id']}.json")
+        os.makedirs(self.runs_dir, exist_ok=True)
+        path = os.path.join(self.runs_dir, f"{record['run_id']}.json")
         temp = path + '.partial'
         with open(temp, 'w', encoding='utf-8') as f:
             json.dump(record, f, ensure_ascii=False, allow_nan=False)
@@ -136,7 +192,7 @@ class JobManager:
         if record is None:
             return False
         try:
-            os.remove(os.path.join(RUNS_DIR, f'{run_id}.json'))
+            os.remove(os.path.join(self.runs_dir, f'{run_id}.json'))
         except OSError:
             pass
         return True
@@ -147,7 +203,7 @@ class JobManager:
     def running(self):
         return [j for j in self.jobs.values() if j.status == 'running']
 
-    def start(self, method, params, conditions, case, extras):
+    def start(self, method, params, conditions, case, extras, time_limit=None):
         from server import worker
         with self.lock:
             if self.running():
@@ -160,11 +216,12 @@ class JobManager:
                 environment['amplify_sdk'] = amplify.__version__
             except Exception:
                 environment['amplify_sdk'] = None
-            job = Job(job_id, method, params, conditions, case, extras, environment)
+            environment.update(cpu_count=os.cpu_count(), machine=platform.machine(), processor=platform.processor())
+            job = Job(job_id, method, params, conditions, case, extras, environment, time_limit)
             self.jobs[job_id] = job
             context = get_context('spawn')
             receiver, sender = context.Pipe(duplex=False)
-            spec = dict(method=method, params=params, conditions=conditions, extras=extras)
+            spec = dict(method=method, params=params, conditions=conditions, extras=extras, time_limit=time_limit)
             # AE の子プロセスを作れるよう daemon にはしない
             process = context.Process(target=worker.entry, args=(sender, spec), daemon=False,
                                       name=f'phase2-{method}-{job_id}')
@@ -194,11 +251,15 @@ class JobManager:
                     job.ae = body
                 elif kind == 'best':
                     job.best = body
-                    job.trace.append(dict(t=body['t'], recovery_min=body['recovery_min'], recovered=body['recovered']))
+                    # 時刻は計算用プロセスでの独立検証が終わった時刻。ジョブ開始からの秒にそろえる
+                    job.trace.append(dict(t=body['t'] + job.worker_offset, worker_t=body['t'],
+                                          recovery_min=body['recovery_min'], recovered=body['recovered']))
                 elif kind == 'bounds':
                     job.bounds = body
                 elif kind == 'started':
-                    job.environment['worker'] = body
+                    job.environment['worker'] = {k: v for k, v in body.items() if k != 'wall'}
+                    if isinstance(body.get('wall'), (int, float)):
+                        job.worker_offset = max(0.0, body['wall'] - job.started_wall)
                 elif kind == 'result':
                     result = body
                 elif kind == 'error':
@@ -226,7 +287,8 @@ class JobManager:
     # ------------------------------------------------------------
     # 中断
     # ------------------------------------------------------------
-    def cancel(self, job_id):
+    def cancel(self, job_id, reason='user'):
+        """中断する。reason='time_limit' は評価基盤が共通の制限時間で止めたとき."""
         job = self.jobs.get(job_id)
         if job is None:
             raise KeyError(job_id)
@@ -234,6 +296,7 @@ class JobManager:
             if job.status != 'running':
                 return job
             job.cancel_requested = True
+            job.cancel_reason = reason
             ae_at_cancel = dict(job.ae)
             elapsed = time.monotonic() - job.started
         process = job.process
@@ -280,7 +343,9 @@ class JobManager:
             when = '中断' if status == 'cancelled' else 'エラー発生'
             retained_note = (f'{when}時点で独立検証を通っていた最良の計画を保持しています（サーバー本体でも再検証済み）'
                              if plan else f'{when}時点で独立検証を通った計画はありませんでした')
+        verify_started = time.perf_counter()
         view = plan_view(conditions, plan, extra) if plan else None
+        server_verification = time.perf_counter() - verify_started
         recovered = view['verified']['recovered'] if view else None
         recovery_min = _num(view['verified']['makespan_recovery']) if view else None
         violations = view['violations'] if view else []
@@ -297,10 +362,9 @@ class JobManager:
                         note='中断・エラーのため、全体時間と AE 呼び出し回数以外は未計測')
         max_rec = bounds.get('max_recoverable')
         lower = bounds.get('lower_bound_min')
-        proven = bounds.get('max_recoverable_proven')
-        if proven is None:   # 中断時：最大フローの上界と同じ数を回復した検証済み計画なら、最大と証明できる
-            proven = isinstance(max_rec, int) and recovered is not None and recovered == max_rec
-        proven = bool(proven)
+        # 最大回復数の証明（全方式で共通の規則。評価仕様 v1.2 案 §5）：サーバー本体で独立検証した計画が違反なしで、
+        # 上界（共通の最大フロー）と同じ数を回復したときだけ。方式が返した値には頼らない
+        proven = max_recovery_proven(max_rec, recovered, violations)
         gap = None
         gap_note = None
         if recovery_min is None or not isinstance(lower, (int, float)):
@@ -346,6 +410,34 @@ class JobManager:
             spares=view['spares'] if view else [],
         )
         trace = (result or {}).get('trace') or job.trace
+        perf['server_verification'] = server_verification
+        if isinstance(perf.get('total_wall'), (int, float)):
+            # 全体の壁時計（ジョブ開始から結果がそろうまで＋サーバー本体での独立検証）
+            perf['total_wall_with_verification'] = (job.finished_elapsed or perf['total_wall']) + server_verification
+        outcome = (result or {}).get('outcome')
+        if outcome is None:
+            if status == 'cancelled':
+                code = ('TIME_LIMIT' if plan else 'TIMEOUT_NO_SOLUTION') if job.cancel_reason == 'time_limit' else 'CANCELLED'
+            elif status == 'error':
+                code = 'ERROR'
+            elif plan is None:
+                code = 'NO_SOLUTION'
+            elif job.time_limit and (job.finished_elapsed or 0.0) >= job.time_limit - 1.0:
+                code = 'TIME_LIMIT'
+            else:
+                code = 'COMPLETED'
+            outcome = dict(code=code, label=OUTCOMES[code])
+        events = sorted(job.trace, key=lambda e: e['t'])
+        evaluation = dict(
+            time_limit=job.time_limit, finished_elapsed=job.finished_elapsed,
+            finished_within_limit=None if not job.time_limit else (job.finished_elapsed or 0.0) <= job.time_limit + 1.0,
+            worker_offset=job.worker_offset,
+            checkpoints=checkpoint_table(events, max_recoverable=max_rec if isinstance(max_rec, int) else None,
+                                         lower_bound=lower if isinstance(lower, (int, float)) else None,
+                                         time_limit=job.time_limit),
+            note='各評価時点の値は、その時点までに計算用プロセスで独立検証を通った最良解（時刻はジョブ開始から）。'
+                 '最終の計画（summary）はサーバー本体でもう一度独立検証する',
+        )
         record = _clean(dict(
             run_id=f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{job.method}-{job.id[:6]}",
             job_id=job.id, status=status, created_at=job.created_at, finished_at=_now_iso(),
@@ -357,6 +449,8 @@ class JobManager:
             condition_key=condition_key(conditions), conditions=conditions,
             inputs=self.fingerprint, params=job.params, extras=job.extras, environment=job.environment,
             summary=summary, perf=perf, trace=trace, stage_history=job.stage_history,
+            outcome=outcome, evaluation=evaluation, events=events,
+            physical=(conditions.get('physical') or {}).get('id') or 'app-legacy',
             details=(result or {}).get('details'),
             error_detail=(error or {}).get('traceback') if error else None,
         ))
@@ -397,7 +491,21 @@ class JobManager:
 # ------------------------------------------------------------
 # 比較表の出力
 # ------------------------------------------------------------
-CSV_FIELDS = (
+def _checkpoint(record, limit, key):
+    for row in (record.get('evaluation') or {}).get('checkpoints') or []:
+        if row.get('t') == limit:
+            return row.get(key)
+    return None
+
+
+def _thinned(candidates):
+    if 'flights_after_pruning' in candidates:
+        return candidates['flights_after_pruning']
+    by_base = candidates.get('representatives_by_base')
+    return sum(by_base.values()) if by_base else None
+
+
+CSV_FIELDS = tuple([
     ('run_id', lambda r: r['run_id']), ('status', lambda r: r['status']),
     ('case', lambda r: (r.get('case') or {}).get('id', 'custom')), ('condition_key', lambda r: r['condition_key']),
     ('territory', lambda r: territory_label(r['conditions'].get('territory'))),
@@ -417,8 +525,22 @@ CSV_FIELDS = (
     ('variables_max', lambda r: _num(r['perf'].get('variables'))),
     ('constraints_max', lambda r: _num(r['perf'].get('constraints'))),
     ('source', lambda r: ((r['summary'].get('source') or {}).get('code'))),
+    ('outcome', lambda r: (r.get('outcome') or {}).get('code')),
+    ('physical', lambda r: r.get('physical') or 'app-legacy'),
+    ('time_limit_seconds', lambda r: (r.get('evaluation') or {}).get('time_limit')),
+    ('seed', lambda r: r['params'].get('seed')),
+    ('total_wall_with_verification', lambda r: _num(r['perf'].get('total_wall_with_verification'))),
+    ('input_sha256', lambda r: hashlib.sha256(json.dumps(r['inputs'].get('sha256'), sort_keys=True).encode()).hexdigest()[:16]),
+    ('search_truncated', lambda r: (((r.get('details') or {}).get('limits')) or {}).get('truncated')),
+    ('sensor_launch_pairs', lambda r: (((r.get('details') or {}).get('candidates')) or {}).get('sensor_launch_pairs')),
+    ('candidates_after_thinning', lambda r: _thinned(((r.get('details') or {}).get('candidates')) or {})),
+] + [item for limit in EVAL_CHECKPOINTS for item in (
+    (f'recovered_at_{limit}s', lambda r, limit=limit: _checkpoint(r, limit, 'recovered')),
+    (f'last_recovery_min_at_{limit}s', lambda r, limit=limit: _checkpoint(r, limit, 'recovery_min')),
+)] + [
+
     ('ae_failure', lambda r: r['summary'].get('ae_failure')), ('created_at', lambda r: r['created_at']),
-)
+])
 
 
 def territory_label(territory):

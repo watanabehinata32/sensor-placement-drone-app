@@ -177,8 +177,21 @@ python3 -m uvicorn server.main:app --port 8000
 
 解法間で異なる問題設定（画面の「問題設定・対応できる制約」にも表示）：
 - CVRP 型は通信断 44 基まで・「最後の回復時刻」だけが目的（「全車帰着」は不可）・離陸候補は同じ位置だけ統合。
-- 総数え上げ型・担当割当型はアプリ従来の前処理（離陸候補を 1 m 以内で統合）で、候補集合が CVRP 型と一致しない。
-- 総数え上げ型は予備バッテリーを扱わず、1 台の最大飛行回数を近似で打ち切り、最大回復数・理論下界を計算しない。全体の時間上限もない。
+- 担当割当型はアプリ従来の前処理（離陸候補を 1 m 以内で統合）で、候補集合が CVRP 型と一致しない（比較・検証用に保持）。
+- 総数え上げ型は 2026-12-24（phase2-evaluation-unify）から、CVRP 型と同じ物理条件・予備バッテリー・共通の最大回復数を使う（下記）。
+  1 台の最大飛行回数（探索の打ち切り）が物理上限より小さいときは近似として記録する。
+
+## 二段階目：評価条件の統一と複数試行の評価基盤（2026-12-24、ブランチ phase2-evaluation-unify）
+
+総数え上げ型と CVRP 型を同じ条件で比べるための実装。詳細は [phase2_evaluation_unify.md](docs/phase2_evaluation_unify.md)、
+評価仕様の更新案は [EVALUATION_v1.2_draft.md](docs/EVALUATION_v1.2_draft.md)（main の EVALUATION.md v1.1 は未変更）。
+
+- 共通の物理条件 common-v1（`core/physical.py`）：250 m 間隔＋区間端点＋最寄り点、同じ位置だけ統合、一方通行を守る、丸めない時間、1 飛行 1 基
+- 総数え上げ型の予備バッテリー（通常 5・予備あり 9 飛行、全体 1 個）。物理上限と探索の打ち切りを分けて記録
+- 共通の最大回復数と理論下界（`core/phase2_common_bounds.py`）。証明は「独立検証済みの計画が上界と一致」のときだけ
+- 共通の制限時間と評価時点（10・30・60・180 秒）の検証済み最良解、結果の種別（COMPLETED・TIME_LIMIT・TIMEOUT_*・VARIABLE_LIMIT など）
+- 複数試行：`python3 tools/run_evaluation.py --comparison enumeration_vs_cvrp --out runs/eval`（構成：`enumeration_vs_cvrp`・
+  `territory`・`sum_vs_sqsum`・`local_vs_parallel`。`--dry-run` で一覧だけ）。試行ごとの JSON、試行一覧と集計の CSV・JSON を出力
 
 ## Render で公開する
 

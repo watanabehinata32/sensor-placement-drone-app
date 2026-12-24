@@ -123,11 +123,55 @@ def cvrp_problem(conditions):
                               conditions['bases'], allowed_bases=territory_allowed(conditions))
 
 
+def physical_definition(fleet):
+    """共通の物理条件 common-v1（core/physical.py）。実験記録の conditions['physical'] にそのまま残す."""
+    from core.physical import describe
+    return describe(cvrp_network(fleet), fleet)
+
+
+def legacy_physical_definition():
+    from core.physical import LEGACY_DESCRIPTION
+    return deepcopy(LEGACY_DESCRIPTION)
+
+
+def attach_physical(conditions, method):
+    """方式が使う物理条件（server/methods.py の physical）を条件に記録する.
+
+    condition_key には入れない（災害条件ではなく、方式が解く問題の物理条件のため）。
+    """
+    from core.physical import COMMON_PHYSICAL_ID
+    if method.get('physical') == COMMON_PHYSICAL_ID:
+        conditions['physical'] = physical_definition(conditions['fleet'])
+    else:
+        conditions['physical'] = legacy_physical_definition()
+    return conditions
+
+
+def uses_common_physical(conditions):
+    """条件が共通の物理条件か。physical の記録がない（このブランチより前の）記録は従来の前処理で再検証する."""
+    from core.physical import COMMON_PHYSICAL_ID
+    return (conditions.get('physical') or {}).get('id') == COMMON_PHYSICAL_ID
+
+
+def instance_network(conditions):
+    """総数え上げ型・担当割当型の前処理に使う道路網（共通の物理条件なら CVRP 型と同じ道路網）."""
+    return cvrp_network(conditions['fleet']) if uses_common_physical(conditions) else app_network()
+
+
+def instance_config(conditions):
+    if uses_common_physical(conditions):
+        return deepcopy(cvrp_network(conditions['fleet']).cfg)
+    return app_config(conditions['fleet'])
+
+
 def app_instance(conditions):
-    """総数え上げ型・担当割当型の入力（前処理 → Instance）. どちらも飛行の候補を全部使う（cand_per_base=None）."""
+    """総数え上げ型・担当割当型の入力（前処理 → Instance）. どちらも飛行の候補を全部使う（cand_per_base=None）.
+
+    共通の物理条件（conditions['physical'].id == common-v1）なら CVRP 型と同じ道路網で前処理する。
+    """
     from core.routing import build_instance
-    pre = app_network().run(conditions['closed'], conditions['down'], conditions['bases'])
-    cfg = app_config(conditions['fleet'])
+    pre = instance_network(conditions).run(conditions['closed'], conditions['down'], conditions['bases'])
+    cfg = instance_config(conditions)
     return pre, build_instance(pre, cfg, end_mode=conditions['end_mode'], cand_per_base=None,
                                allowed_bases=territory_allowed(conditions))
 
